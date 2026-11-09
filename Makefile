@@ -1,0 +1,12 @@
+BLOCKSDS ?= /opt/wonderful/thirdparty/blocksds/core
+BLOCKSDSEXT ?= /opt/wonderful/thirdparty/blocksds/external
+NAME := DSiSSH
+GAME_TITLE := DSiSSH
+GAME_SUBTITLE := SSH terminal
+GAME_AUTHOR := AdetsGithub
+ARM7ELF := $(BLOCKSDS)/sys/arm7/main_core/arm7_dswifi_maxmod.elf
+INCLUDEDIRS := include build/deps/include
+LIBS := -lssh2 -lmbedcrypto -ldswifi9 -lnds9
+LIBDIRS := build/deps $(BLOCKSDSEXT)/mbedtls $(BLOCKSDS)/libs/dswifi $(BLOCKSDS)/libs/libnds
+CFLAGS += -std=gnu11 -Wextra
+include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile

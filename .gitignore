@@ -6,3 +6,6 @@
 *.elf
 *.map
 *.o
+
+/build-image.log
+/build-cross.log
