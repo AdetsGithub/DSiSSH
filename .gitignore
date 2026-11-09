@@ -1,0 +1,8 @@
+/build/
+/dist/
+/.cache/
+/local/
+*.nds
+*.elf
+*.map
+*.o
