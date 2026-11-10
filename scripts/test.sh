@@ -28,8 +28,9 @@ KbdInteractiveAuthentication no
 PermitRootLogin no
 UsePAM no
 AllowUsers dsisshtest
+LogLevel DEBUG3
 CONFIG
-/usr/sbin/sshd -f /work/local/sshd-test.conf -E local/sshd-test.log
+/usr/sbin/sshd -f /work/local/sshd-test.conf -E /work/local/sshd-test.log
 trap 'kill "$(cat local/sshd.pid)" 2>/dev/null || true' EXIT
 cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude -Ithird_party/libssh2/include source/ssh_client.c source/profiles.c tests/integration.c build/native/libssh2/src/libssh2.a -lmbedcrypto -o build/native/integration-test
 build/native/integration-test

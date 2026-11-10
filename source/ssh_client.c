@@ -108,7 +108,12 @@ int ssh_run(const SshProfile*p,const char*password,const char*known_hosts,const 
  libssh2_session_method_pref(c.s,LIBSSH2_METHOD_MAC_SC,"hmac-sha2-256,hmac-sha2-512");
  RETRY(libssh2_session_handshake(c.s,c.fd),"SSH handshake...");
  h->status(h->context,"Checking server identity...");if(verify_host(&c,p,known_hosts)<0)goto cleanup;
- if(p->key[0]){RETRY(libssh2_userauth_publickey_fromfile(c.s,p->user,NULL,p->key,password),"Authenticating key...");}
+ if(p->key[0]){
+  char public_path[SSH_KEY_MAX+5];snprintf(public_path,sizeof public_path,"%s.pub",p->key);
+  FILE *public_file=fopen(public_path,"r");const char *public_key=NULL;
+  if(public_file){fclose(public_file);public_key=public_path;}
+  RETRY(libssh2_userauth_publickey_fromfile(c.s,p->user,public_key,p->key,password),"Authenticating key...");
+ }
  else {RETRY(libssh2_userauth_password(c.s,p->user,password),"Authenticating password...");}
  phase(&c,"Opening session...");
  while(!(ch=libssh2_channel_open_session(c.s))){if(libssh2_session_last_errno(c.s)!=LIBSSH2_ERROR_EAGAIN){ssh_fail(&c,"Open channel");goto cleanup;}if(wait_io(&c)<0)goto cleanup;}

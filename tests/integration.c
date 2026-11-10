@@ -15,7 +15,7 @@ static int input(void*ctx,char*s,size_t n){Test*t=ctx;if(!t->send||t->input_sent
 static int run(SshProfile*p,const char*secret,const char*path,Test*t,const char*cmd,char*error){t->start=ms(NULL);SshHooks h={tick,ms,status,trust,output,input,t};return ssh_run(p,secret,path,&h,cmd,error,256);}
 int main(void){
  SshProfile p={.host="127.0.0.1",.user="dsisshtest",.port=2222};char error[256];const char*path="local/test-known-hosts";remove(path);
- Test t={0};assert(run(&p,"dsissh-test-only",path,&t,"true",error)<0);assert(t.asked==1&&t.auth==0);assert(strstr(error,"not trusted"));
+ Test t={0};assert(run(&p,"dsissh-test-only",path,&t,"true",error)<0);if(t.asked!=1||t.auth!=0)fprintf(stderr,"Before trust: %s asked=%d auth=%d\n",error,t.asked,t.auth);assert(t.asked==1&&t.auth==0);assert(strstr(error,"not trusted"));
  t=(Test){.accept=1};int rc=run(&p,"dsissh-test-only",path,&t,"printf DSISSH_OK; printf DSISSH_ERR >&2",error);if(rc)fprintf(stderr,"SSH failed: %s\n",error);assert(rc==0);assert(t.asked==1&&strstr(t.out,"DSISSH_OK")&&strstr(t.out,"DSISSH_ERR"));
  t=(Test){0};assert(run(&p,"wrong-password",path,&t,"true",error)<0);assert(t.asked==0&&t.auth==1);
  strcpy(p.key,"local/test-client-key");t=(Test){0};rc=run(&p,"",path,&t,"printf KEY_OK",error);if(rc)fprintf(stderr,"Key failed: %s\n",error);assert(rc==0&&strstr(t.out,"KEY_OK"));

@@ -9,3 +9,5 @@
 
 /build-image.log
 /build-cross.log
+/test.log
+/core
