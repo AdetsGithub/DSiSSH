@@ -16,6 +16,7 @@ for name in test-server-key test-bad-server test-client-key; do
  [ -f "local/$name" ] || ssh-keygen -q -t ecdsa -b 256 -m PEM -N '' -f "local/$name"
 done
 [ -f local/test-client-rsa ] || ssh-keygen -q -t rsa -b 2048 -m PEM -N 'test-passphrase' -f local/test-client-rsa
+ssh-keygen -lf local/test-server-key.pub -E sha256 | awk '{print $2}' > local/expected-fingerprint
 mkdir -p /home/dsisshtest/.ssh
 cat local/test-client-key.pub local/test-client-rsa.pub > /home/dsisshtest/.ssh/authorized_keys
 chown -R dsisshtest:dsisshtest /home/dsisshtest/.ssh
@@ -33,6 +34,11 @@ AllowUsers dsisshtest
 LogLevel DEBUG3
 CONFIG
 /usr/sbin/sshd -f /work/local/sshd-test.conf -E /work/local/sshd-test.log
-trap 'kill "$(cat local/sshd.pid)" 2>/dev/null || true' EXIT
+rm -f local/idle-ready
+python3 tests/idle_server.py &
+idle_pid=$!
+trap 'kill "$idle_pid" "$(cat local/sshd.pid)" 2>/dev/null || true' EXIT
+for attempt in $(seq 1 100); do [ ! -f local/idle-ready ] || break; sleep 0.01; done
+[ -f local/idle-ready ]
 cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude -Ithird_party/libssh2/include -I.cache/mbedtls/include source/ssh_client.c source/profiles.c source/storage.c tests/fat_rename.c -Wl,--wrap=rename tests/integration.c build/native/libssh2/src/libssh2.a build/native/mbedtls/library/libmbedcrypto.a -o build/native/integration-test
 build/native/integration-test

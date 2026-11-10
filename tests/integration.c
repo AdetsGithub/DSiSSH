@@ -7,22 +7,24 @@
 #include <time.h>
 typedef struct {
     int accept, asked, auth, input_sent;
-    unsigned start;
+    unsigned start, cancel_after, virtual_elapsed, advance_per_tick;
     char out[32768];
     size_t used;
     const char *send;
 } Test;
 static uint32_t ms(void *ctx) {
-    (void)ctx;
+    Test *t = ctx;
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint32_t)((uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+    return (uint32_t)((uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000) +
+           (t ? t->virtual_elapsed : 0);
 }
 static int tick(void *ctx) {
     Test *t = ctx;
     struct timespec ts = {0, 1000000};
     nanosleep(&ts, NULL);
-    return ms(NULL) - t->start > 15000 ? -1 : 0;
+    t->virtual_elapsed += t->advance_per_tick;
+    return ms(NULL) - t->start > (t->cancel_after ? t->cancel_after : 15000) ? -1 : 0;
 }
 static void status(void *ctx, const char *s) {
     Test *t = ctx;
@@ -31,7 +33,14 @@ static void status(void *ctx, const char *s) {
 }
 static int trust(void *ctx, const char *host, const char *fp) {
     Test *t = ctx;
-    assert(!strcmp(host, "127.0.0.1"));
+    assert(!strcmp(host, "127.0.0.1") || !strcmp(host, "localhost"));
+    FILE *f = fopen("local/expected-fingerprint", "r");
+    assert(f);
+    char expected[128];
+    assert(fgets(expected, sizeof expected, f));
+    fclose(f);
+    expected[strcspn(expected, "\r\n")] = 0;
+    assert(!strcmp(fp, expected));
     assert(!strncmp(fp, "SHA256:", 7));
     t->asked++;
     return t->accept;
@@ -100,6 +109,12 @@ int main(void) {
     if (rc)
         fprintf(stderr, "RSA failed: %s\n", error);
     assert(rc == 0 && strstr(t.out, "RSA_OK"));
+    strcpy(p.host, "localhost");
+    t = (Test){.accept = 1};
+    assert(run(&p, "test-passphrase", path, &t, "true", error) == 0 && t.asked == 1);
+    strcpy(p.host, "127.0.0.1");
+    t = (Test){0};
+    assert(run(&p, "test-passphrase", path, &t, "true", error) == 0 && t.asked == 0);
     FILE *f = fopen("local/test-bad-server.pub", "r");
     assert(f);
     char pub[2048];
@@ -116,6 +131,12 @@ int main(void) {
     t = (Test){0};
     assert(run(&p, "", path, &t, "true", error) < 0);
     assert(strstr(error, "TCP connection failed"));
-    puts("SSH: rejected unknown/changed keys; password, key, PTY, stderr and refusal passed");
+    p.port = 2224;
+    t = (Test){.cancel_after = 100};
+    assert(run(&p, "", path, &t, "true", error) < 0 && strstr(error, "Cancelled"));
+    t = (Test){.advance_per_tick = 10000};
+    assert(run(&p, "", path, &t, "true", error) < 0 && strstr(error, "timed out"));
+    puts("SSH: fingerprints, password, ECDSA, encrypted RSA, PTY, stderr, FAT updates, refusal, "
+         "cancellation and timeout passed");
     return 0;
 }

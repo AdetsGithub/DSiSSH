@@ -47,6 +47,14 @@ int main(void) {
     assert(t.screen[0][0].ch == '-' && t.screen[0][1].ch == '|' && t.screen[0][2].ch == 'q');
     feed("\033[6n");
     assert(t.reply_len && strstr(t.reply, "1;4R"));
-    puts("terminal: all tests passed");
+    uint32_t random = 1234567;
+    for (int i = 0; i < 100000; i++) {
+        random = random * 1664525u + 1013904223u;
+        char c = (char)(random >> 24);
+        term_feed(&t, &c, 1);
+        assert(t.x >= 0 && t.x < TERM_COLS && t.y >= 0 && t.y < TERM_ROWS);
+        assert(t.top >= 0 && t.bottom < TERM_ROWS && t.top < t.bottom);
+    }
+    puts("terminal: sequences and 100,000 random input bytes passed");
     return 0;
 }
