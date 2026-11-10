@@ -6,24 +6,24 @@
 #define SSH_USER_MAX 64
 #define SSH_KEY_MAX 192
 typedef struct {
- char host[SSH_HOST_MAX],user[SSH_USER_MAX],key[SSH_KEY_MAX];
- unsigned port;
+    char host[SSH_HOST_MAX], user[SSH_USER_MAX], key[SSH_KEY_MAX];
+    unsigned port;
 } SshProfile;
 typedef struct {
- /* tick returns -1 to cancel, otherwise yields briefly and services UI. */
- int (*tick)(void*);
- uint32_t (*milliseconds)(void*);
- void (*status)(void*,const char*);
- int (*trust)(void*,const char*,const char*);
- void (*output)(void*,const char*,size_t);
- /* input returns queued bytes, 0 for none, -1 to disconnect. */
- int (*input)(void*,char*,size_t);
- void *context;
+    /* tick returns -1 to cancel, otherwise yields briefly and services UI. */
+    int (*tick)(void *);
+    uint32_t (*milliseconds)(void *);
+    void (*status)(void *, const char *);
+    int (*trust)(void *, const char *, const char *);
+    void (*output)(void *, const char *, size_t);
+    /* input returns queued bytes, 0 for none, -1 to disconnect. */
+    int (*input)(void *, char *, size_t);
+    void *context;
 } SshHooks;
 /* password is either a login password or private-key passphrase. */
-int ssh_run(const SshProfile*,const char *password,const char *known_hosts,
-            const SshHooks*,const char *command,char *error,size_t error_size);
-int profiles_load(const char*,SshProfile*,int);
-int profiles_save(const char*,const SshProfile*,int);
-int profile_valid(const SshProfile*);
+int ssh_run(const SshProfile *, const char *password, const char *known_hosts, const SshHooks *,
+            const char *command, char *error, size_t error_size);
+int profiles_load(const char *, SshProfile *, int);
+int profiles_save(const char *, const SshProfile *, int);
+int profile_valid(const SshProfile *);
 #endif

@@ -11,3 +11,4 @@
 /build-cross.log
 /test.log
 /core
+**/__pycache__/
