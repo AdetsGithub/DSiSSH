@@ -1,1 +1,97 @@
 # DSiSSH
+
+A BlocksDS SSH client for the Nintendo DSi, launched from its console SD card through TWiLight Menu++.
+
+## Use on the DSi
+
+1. Configure a working Wi-Fi connection in DSi System Settings. WPA2 requires DSi mode.
+2. Open `NDS/DSiSSH.nds` in TWiLight Menu++. If necessary, press **Y** on the application and select **DSi mode** in its settings.
+3. Choose **New connection**, enter a host name or IPv4 address, port (normally 22), and SSH username.
+4. Leave the private-key path blank for password authentication, or enter the path of a dedicated PEM private key on the SD card.
+5. Compare the displayed SHA-256 server fingerprint with a fingerprint obtained independently from your server. **A** accepts and saves a new host; **B** rejects it. A changed key always stops login.
+6. Enter commands with the touch keyboard. Profiles save host, port, username and key path; passwords are never saved.
+
+The server must be reachable from the DSi's network, have SSH enabled, and permit the selected authentication method. For access away from home, provide the route through an external VPN-capable gateway or another existing network arrangement.
+
+| Control | Action |
+| --- | --- |
+| Touch keyboard | Type, Enter, Backspace, Tab; sticky Ctrl/Alt |
+| D-pad | Terminal arrow keys |
+| Hold Y while typing | Ctrl |
+| Hold X while typing | Alt |
+| R | Escape |
+| L + Up / Down | Scrollback |
+| START | Disconnect or cancel; exit at host list |
+
+The display is 32 columns by 24 rows, with a VT100 subset, 16 colours, alternate screen, scrolling regions, cursor queries and 256 lines of scrollback. UTF-8 box drawing is approximated with ASCII; other Unicode becomes `?`. There is one active session, no SFTP, and no onboard VPN. DNS resolution and individual cryptographic operations can pause input briefly.
+
+## Keys and server identity
+
+Use a dedicated **RSA or ECDSA private key in PEM format**, with its public-key companion named `<private-file>.pub`. Encrypted RSA PEM keys and ECDSA PEM key authentication are covered by integration tests. OpenSSH-format and Ed25519 private keys are not supported by this backend.
+
+For example, on your computer:
+
+```sh
+ssh-keygen -t rsa -b 3072 -m PEM -f dsi_rsa
+```
+
+Install `dsi_rsa.pub` in the target account's `authorized_keys` through a trusted connection. Copy **both** `dsi_rsa` and `dsi_rsa.pub` into `DSiSSH/` on the console SD. Enter `sd:/DSiSSH/dsi_rsa` in the client and supply its passphrase when prompted. The SD holds the private key: keep a passphrase on it.
+
+To inspect an ECDSA server fingerprint on Linux:
+
+```sh
+ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256
+```
+
+Use the corresponding server public-key file if RSA or another ECDSA curve is negotiated. The client requires SHA-2 key exchange, AES-CTR and SHA-2 MACs; it does not require enabling obsolete server algorithms.
+
+Accepted keys are stored in `DSiSSH/known_hosts`. Resolve a changed-key warning independently before editing that file. Trust is saved before credentials are sent. Profile and trust-file replacement uses a recoverable `.bak` rotation because FatFs cannot rename over an existing destination.
+
+Up to eight profiles are stored in `DSiSSH/profiles.tsv`, one per line: host, port, username and optional key path, separated by tabs. `profiles.example.tsv` is documentation only. Selecting a saved host opens its fields for editing. With eight profiles present, saving a new one replaces the last profile.
+
+## Build
+
+Requirements: Linux, Git and Docker accessible by your user. All application source, build scripts and generated artifacts live in this repository.
+
+```sh
+git submodule update --init --recursive
+./scripts/container.sh scripts/build.sh
+```
+
+The build image pins the BlocksDS base digest and verifies the SHA-256 of the Mbed TLS 3.6.4-2 package. libssh2 1.11.1 is pinned as a submodule. Host build utilities come from Ubuntu packages; the target SDK and crypto package are pinned. Outputs:
+
+- `dist/DSiSSH.nds`: deployable DSi-enhanced application.
+- `dist/SHA256SUMS`: binary checksum.
+- `dist/toolchain-packages.txt`: installed target package versions.
+
+ARM7 uses the SDK's DSWiFi core. Wi-Fi initializes before Mbed TLS obtains entropy from `Wifi_Random`. The application refuses DS mode so it cannot silently fall back to an insecure Wi-Fi setup.
+
+## Tests
+
+```sh
+./scripts/check.sh
+```
+
+The script uses an isolated, short-lived Docker container, disposable credentials and an OpenSSH server listening only on that container's loopback interface. It does not expose a network port or change this computer's SSH configuration.
+
+Tests cover password login, ECDSA login, encrypted RSA login, incorrect passwords/passphrases, independently calculated fingerprints, unknown/changed host-key rejection, stdout/stderr, interactive PTY input and size, connection refusal, cancellation and timeouts. Native SSH tests build the same Mbed TLS release and target configuration, substituting Linux entropy for the DSi hardware source. They share the application's SSH code. FAT-style rename simulation covers profile/trust updates and interrupted-write recovery. Terminal tests include fragmented escapes and 100,000 deterministic random input bytes under AddressSanitizer and UndefinedBehaviorSanitizer.
+
+The optional `scripts/preview.sh` build exercises the actual screen/keyboard code in DS-mode emulators without networking. It is **not** the deployed application and does not establish DSi Wi-Fi compatibility.
+
+Physical acceptance remains a separate step: launch through TWiLight Menu++, acquire an IP, log in to a reachable host, type commands, test Ctrl-C/arrows, run `nano` and `tmux`, then reconnect. Build and native integration success alone cannot guarantee those hardware results.
+
+## Deploy and roll back
+
+```sh
+./scripts/deploy.py
+```
+
+The deployment script targets only the previously backed-up console card: label `4GB`, UUID `3555-1017`, size 3,965,190,144 bytes. It verifies the expected launcher files, mounts the card writable if needed, copies the application and help files, checks read-back hashes, flushes writes and unmounts it. It preserves existing games, saves, launcher files, profiles, trusted keys and private keys. No NAND or whole-card flash is performed.
+
+Deployment records and any previous application binary go in ignored `local/deployments/`. To roll back an application update, copy that previous binary to `NDS/DSiSSH.nds`. The complete original card backup remains at `../DSi/sd-backup-2026-12-05/`.
+
+## Source and licences
+
+Application code is MIT licensed; see `LICENSE`. libssh2 is BSD-3-Clause, BlocksDS/libnds includes its own licence notices, and Mbed TLS is distributed under its upstream licences. `scripts/build.sh` copies dependency licence notices alongside the distribution binary.
+
+References: [BlocksDS Wi-Fi](https://blocksds.skylyrac.net/tutorial/advanced/wifi/), [BlocksDS Docker setup](https://blocksds.skylyrac.net/docs/setup/docker/), [libssh2](https://libssh2.org/).

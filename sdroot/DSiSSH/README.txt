@@ -1,0 +1,41 @@
+DSiSSH
+======
+Launch NDS/DSiSSH.nds in TWiLight Menu++ using DSi mode.
+Configure Wi-Fi in DSi System Settings first (advanced settings for WPA2).
+Choose New connection, then enter host, port, username and optional private key path.
+Blank key path selects password authentication. Passwords are not saved.
+
+Controls:
+Touch keyboard: type; D-pad: arrows; R: Escape
+Hold Y while typing: Ctrl; hold X: Alt
+L+Up/Down: scrollback; START: disconnect/cancel
+Touch Ctrl/Alt also work as sticky modifiers.
+
+Host identity:
+Compare the displayed SHA256 fingerprint with your server's host-key fingerprint.
+A trusts and saves a new host; B rejects. Changed keys are always rejected.
+On Linux, inspect the server's key with:
+  ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256
+Use the corresponding host-key file if your server selects RSA or another ECDSA curve.
+Resolve changed keys independently before editing DSiSSH/known_hosts.
+
+Private keys:
+Use a dedicated RSA or ECDSA key in PEM format. For example on your computer:
+  ssh-keygen -t rsa -b 3072 -m PEM -f dsi_rsa
+Install dsi_rsa.pub into your server account's authorized_keys through a trusted connection.
+Copy dsi_rsa AND dsi_rsa.pub into DSiSSH on this SD, then enter sd:/DSiSSH/dsi_rsa.
+The passphrase prompt unlocks encrypted keys. Modern OpenSSH-format private keys and
+Ed25519 private keys are not supported by this backend. Convert a COPY or create a new key.
+
+Files:
+profiles.tsv: up to eight saved host/port/user/key-path profiles; no passwords.
+known_hosts: accepted server public keys in OpenSSH format.
+profiles.example.tsv: examples only; it is not loaded automatically.
+
+Terminal:
+32 columns x 24 rows, VT100 subset, 16 colours, 256 lines of scrollback.
+ASCII plus substitutions for UTF-8 box drawing; other Unicode is shown as '?'.
+One active session. No SFTP or onboard VPN. DNS resolution and cryptographic operations
+can briefly pause input. Servers must permit the selected authentication method.
+
+Build/deployment checks do not replace a launch and login test on the physical DSi.
