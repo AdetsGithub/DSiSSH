@@ -285,6 +285,20 @@ static void init_ui(void) {
 }
 int main(void) {
     init_ui();
+#ifdef DSISSH_PREVIEW
+    status(NULL, "Connected. UI preview only");
+    screen("DSiSSH terminal preview\r\n\r\n"
+           "\033[31mRed \033[32mGreen \033[34mBlue\033[0m\r\n"
+           "\033(0lqqqqqqqqqqqqqqqqqqqqqqqqqqk\r\nx\033(B 32 columns / 24 rows    "
+           "\033(0x\r\nmqqqqqqqqqqqqqqqqqqqqqqqqqqj\033(B\r\n"
+           "\r\nTouch keyboard to type:\r\n$ ");
+    while (tick(NULL) >= 0) {
+        char buffer[512];
+        int n = input(NULL, buffer, sizeof buffer);
+        output(NULL, buffer, (size_t)n);
+    }
+    return 0;
+#endif
     screen("DSiSSH\r\n\r\nConnecting to saved Wi-Fi...\r\n");
     status(NULL, "Connecting to firmware profiles...");
     if (!isDSiMode()) {
