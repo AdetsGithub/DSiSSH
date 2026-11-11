@@ -85,7 +85,7 @@ static void arrow(char c) {
 static int tick(void *ctx) {
     (void)ctx;
     draw();
-    swiWaitForVBlank();
+    cothread_yield_irq(IRQ_VBLANK);
     scanKeys();
     keys = keysDownRepeat();
     typed = keyboardUpdate();
@@ -283,6 +283,264 @@ static void init_ui(void) {
     irqEnable(IRQ_VBLANK);
     term_init(&terminal);
 }
+/* Filesystem initialization also talks to the ARM7. Label and bound it
+ * independently so a storage stall cannot masquerade as a network stall. */
+static volatile int sd_done, sd_ok;
+static int sd_worker(void *unused) {
+    (void)unused;
+    if (fatInitDefault()) {
+        struct stat st;
+        mkdir(data_dir, 0777);
+        if (stat(data_dir, &st)) {
+            data_dir = "fat:/DSiSSH";
+            mkdir(data_dir, 0777);
+        }
+        sd_ok = stat(data_dir, &st) == 0 && S_ISDIR(st.st_mode);
+    }
+    sd_done = 1;
+    return 0;
+}
+static int open_sd(void) {
+    screen("DSiSSH startup-2\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    sd_done = sd_ok = 0;
+    cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
+    if (worker < 0) {
+        acknowledge("Cannot create SD worker.\r\nPower off and restart.");
+        return 0;
+    }
+    uint32_t start = millis(NULL), last = start - 1000;
+    while (!sd_done) {
+        if (tick(NULL) < 0 || millis(NULL) - start >= 15000) {
+            screen("SD filesystem did not finish.\r\n\r\nThis is before Wi-Fi starts.\r\nPower OFF "
+                   "before retrying.\r\nTry launching DSiSSH directly\r\nfrom Unlaunch in DSi "
+                   "mode.\r\n");
+            status(NULL, "SD/ARM7 initialization stopped.\nPower OFF before retrying.");
+            for (;;) {
+                tick(NULL);
+                if (typed > 0 && typed < 128) {
+                    char c = (char)typed;
+                    term_feed(&terminal, &c, 1);
+                }
+            }
+        }
+        if (typed > 0 && typed < 128) {
+            char c = (char)typed;
+            term_feed(&terminal, &c, 1);
+        }
+        if (millis(NULL) - last >= 1000) {
+            char message[100];
+            snprintf(message, sizeof message, "Opening SD (%lus)\nSTART: cancel",
+                     (unsigned long)((millis(NULL) - start) / 1000));
+            status(NULL, message);
+            last = millis(NULL);
+        }
+    }
+    while (!cothread_has_joined(worker))
+        cothread_yield_irq(IRQ_VBLANK);
+    cothread_delete(worker);
+    if (!sd_ok)
+        acknowledge("Cannot access or create DSiSSH\r\ndirectory on the console SD.");
+    return sd_ok;
+}
+
+/* Library initialization can itself wait indefinitely for the ARM7. Run it on
+ * a worker so UI and the watchdog keep running even before association starts.
+ * A timed-out worker is never forcibly deleted: the driver may own locks. */
+static volatile int wifi_init_done, wifi_init_ok;
+static unsigned wifi_init_flags;
+static char wifi_log_path[128];
+static void wifi_log(const char *message) {
+    FILE *file = fopen(wifi_log_path, "a");
+    if (!file)
+        return;
+    fprintf(file, "%lu ms: %s\n", (unsigned long)millis(NULL), message);
+    fclose(file);
+}
+static int wifi_init_worker(void *unused) {
+    (void)unused;
+#ifdef DSISSH_WIFI_PREVIEW
+    /* Fault injection: emulate a driver waiting forever for an ARM7 reply. */
+    for (;;)
+        cothread_yield_irq(IRQ_VBLANK);
+#else
+    wifi_init_ok = Wifi_InitDefault(INIT_ONLY | wifi_init_flags);
+#endif
+    wifi_init_done = 1;
+    return 0;
+}
+static void keyboard_test(void) {
+    screen(
+        "Keyboard test\r\n\r\nTouch keys to type below.\r\nSTART: return to Wi-Fi setup\r\n\r\n");
+    status(NULL, "Keyboard test. START: back");
+    while (tick(NULL) >= 0) {
+        if (typed > 0 && typed < 128) {
+            char c = (char)typed;
+            if (c == '\n')
+                text("\r\n");
+            else
+                term_feed(&terminal, &c, 1);
+        }
+    }
+}
+static int wifi_select_radio(void) {
+    screen(
+        "DSiSSH Wi-Fi setup\r\n\r\nA: DSi radio (WPA2)\r\nX: DS-compatible radio\r\nR: test touch "
+        "keyboard\r\nSTART: exit\r\n\r\nDSi radio starts in 3 seconds.\r\n\r\nDS-compatible mode "
+        "uses only\r\nexisting open/WEP networks.\r\nIt does not support WPA2.\r\n");
+    status(NULL, "A: DSi  X: DS-compatible\nR: keyboard test  START: exit");
+    uint32_t start = millis(NULL);
+    while (millis(NULL) - start < 3000) {
+        if (tick(NULL) < 0)
+            return -1;
+        if (keysHeld() & KEY_X)
+            return 0;
+        if (keysDown() & KEY_A)
+            return 1;
+        if (keysDown() & KEY_R) {
+            keyboard_test();
+            return wifi_select_radio();
+        }
+    }
+    return 1;
+}
+static void wifi_progress(const char *stage, uint32_t start, int profiles, int networks) {
+    char message[192];
+    snprintf(message, sizeof message,
+             "%s (%lus)\nSaved profiles: %d  APs: %d\nSTART: cancel\nTouch keys remain active.",
+             stage, (unsigned long)((millis(NULL) - start) / 1000), profiles, networks);
+    status(NULL, message);
+}
+static int wifi_start(void) {
+    int dsi_radio = wifi_select_radio();
+    if (dsi_radio < 0)
+        return 0;
+    snprintf(wifi_log_path, sizeof wifi_log_path, "%s/wifi-startup.log", data_dir);
+    FILE *log = fopen(wifi_log_path, "w");
+    if (log)
+        fclose(log);
+    wifi_init_flags = dsi_radio ? WIFI_ATTEMPT_DSI_MODE : WIFI_DS_MODE_ONLY;
+    wifi_log(dsi_radio ? "Radio: DSi/WPA2" : "Radio: DS-compatible");
+    screen("Wi-Fi stage 1/2\r\nInitializing Wi-Fi hardware...\r\n\r\nA counter should keep "
+           "moving.\r\nTouch keys echo below.\r\nSTART: cancel\r\n\r\n");
+    wifi_log("Hardware/ARM7 initialization started");
+    wifi_init_done = wifi_init_ok = 0;
+    cothread_t worker = cothread_create(wifi_init_worker, NULL, 16 * 1024, 0);
+    if (worker < 0) {
+        acknowledge("Could not create Wi-Fi worker.\r\nPower off and restart.");
+        return 0;
+    }
+    uint32_t start = millis(NULL), last_progress = start - 1000;
+    while (!wifi_init_done) {
+        if (tick(NULL) < 0 || millis(NULL) - start >= 15000) {
+            wifi_log("Hardware initialization cancelled or timed out");
+            screen("Wi-Fi hardware did not finish.\r\n\r\nThe ARM7/driver startup stalled.\r\nThis "
+                   "is before network login.\r\n\r\nPower OFF before retrying.\r\nOn next launch, "
+                   "press X for\r\nDS-compatible radio if your\r\nnetwork already supports "
+                   "it.\r\n\r\nLog: DSiSSH/wifi-startup.log\r\n");
+            status(NULL, "Hardware initialization stopped.\nPower OFF before retrying.");
+            /* Keep the UI alive; don't free a driver thread holding locks. */
+            for (;;) {
+                tick(NULL);
+                if (typed > 0 && typed < 128) {
+                    char c = (char)typed;
+                    term_feed(&terminal, &c, 1);
+                }
+            }
+        }
+        if (typed > 0 && typed < 128) {
+            char c = (char)typed;
+            term_feed(&terminal, &c, 1);
+        }
+        if (millis(NULL) - last_progress >= 1000) {
+            wifi_progress("Hardware init", start, 0, 0);
+            last_progress = millis(NULL);
+        }
+    }
+    /* Reap only an already completed worker; never cancel its driver calls. */
+    while (!cothread_has_joined(worker))
+        cothread_yield_irq(IRQ_VBLANK);
+    cothread_delete(worker);
+    if (!wifi_init_ok) {
+        wifi_log("Hardware initialization returned failure");
+        acknowledge("Wi-Fi initialization failed.\r\nPower off and restart.\r\nLog: "
+                    "DSiSSH/wifi-startup.log");
+        return 0;
+    }
+    int profiles = Wifi_GetData(WIFIGETDATA_NUMWFCAPS, 0, NULL);
+    char message[160];
+    snprintf(message, sizeof message, "Hardware ready; saved profiles: %d", profiles);
+    wifi_log(message);
+    if (profiles <= 0) {
+        acknowledge("No saved Wi-Fi profiles found.\r\n\r\nConfigure a connection in\r\nDSi System "
+                    "Settings. Unlaunch\r\nWi-Fi boot is a separate stack.\r\n\r\nLog: "
+                    "DSiSSH/wifi-startup.log");
+        return 0;
+    }
+    for (;;) {
+        Wifi_AutoConnect();
+        screen("Wi-Fi stage 2/2\r\nConnecting to saved network...\r\n\r\nTouch keys echo "
+               "below.\r\nSTART: cancel\r\n\r\n");
+        start = millis(NULL);
+        last_progress = start - 1000;
+        int previous = -1, state = ASSOCSTATUS_DISCONNECTED;
+        while (millis(NULL) - start < 45000) {
+            if (tick(NULL) < 0) {
+                Wifi_DisconnectAP();
+                wifi_log("Connection cancelled");
+                return 0;
+            }
+            state = Wifi_AssocStatus();
+            const char *name =
+                state >= ASSOCSTATUS_DISCONNECTED && state <= ASSOCSTATUS_CANNOTCONNECT
+                    ? ASSOCSTATUS_STRINGS[state]
+                    : "Unknown state";
+            if (state != previous) {
+                snprintf(message, sizeof message, "Association state %d: %s", state, name);
+                wifi_log(message);
+                previous = state;
+            }
+            /* This client currently requires IPv4. Do not wait indefinitely for
+             * DNS: numeric SSH hosts still work if DHCP supplied no DNS server. */
+            uint32_t ip = Wifi_GetIP();
+            if ((state == ASSOCSTATUS_ASSOCIATED || state == ASSOCSTATUS_ACQUIRINGDHCP) &&
+                ip != 0 && ip != INADDR_NONE) {
+                struct in_addr address = {.s_addr = ip};
+                snprintf(message, sizeof message, "IPv4 ready: %s", inet_ntoa(address));
+                wifi_log(message);
+                status(NULL, message);
+                return 1;
+            }
+            if (state == ASSOCSTATUS_CANNOTCONNECT)
+                break;
+            if (typed > 0 && typed < 128) {
+                char c = (char)typed;
+                term_feed(&terminal, &c, 1);
+            }
+            if (millis(NULL) - last_progress >= 1000) {
+                wifi_progress(name, start, profiles, Wifi_GetNumAP());
+                last_progress = millis(NULL);
+            }
+        }
+        Wifi_DisconnectAP();
+        snprintf(message, sizeof message, "Connection stopped in association state %d", state);
+        wifi_log(message);
+        screen("Wi-Fi connection stopped.\r\n\r\nA: retry saved profiles\r\nR: test "
+               "keyboard\r\nSTART: exit\r\n\r\nCheck DSi System Settings and\r\n2.4 GHz network "
+               "compatibility.\r\n\r\nLog: DSiSSH/wifi-startup.log\r\n");
+        status(NULL, "A: retry  R: keyboard test\nSTART: exit");
+        for (;;) {
+            if (tick(NULL) < 0)
+                return 0;
+            if (keysDown() & KEY_A)
+                break;
+            if (keysDown() & KEY_R) {
+                keyboard_test();
+                screen("A: retry Wi-Fi\r\nSTART: exit");
+            }
+        }
+    }
+}
+
 int main(void) {
     init_ui();
 #ifdef DSISSH_PREVIEW
@@ -299,39 +557,25 @@ int main(void) {
     }
     return 0;
 #endif
-    screen("DSiSSH\r\n\r\nConnecting to saved Wi-Fi...\r\n");
-    status(NULL, "Connecting to firmware profiles...");
+#ifdef DSISSH_WIFI_PREVIEW
+    data_dir = "/nonexistent";
+    wifi_start();
+    return 0;
+#endif
+    screen("DSiSSH startup-2\r\nChecking launch mode...\r\n");
+    status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
         acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
                     "press Y and choose\r\nDSi mode. Then launch again.\r\n");
         return 1;
     }
-    if (!fatInitDefault()) {
-        acknowledge("Cannot access SD card.\r\nCheck launcher SD access.\r\n");
+    if (!open_sd())
         return 1;
-    }
-    mkdir(data_dir, 0777);
-    struct stat st;
-    if (stat(data_dir, &st)) {
-        data_dir = "fat:/DSiSSH";
-        mkdir(data_dir, 0777);
-    }
-    if (stat(data_dir, &st)) {
-        acknowledge("Cannot create DSiSSH directory\r\non SD card.\r\n");
-        return 1;
-    }
     snprintf(hosts_path, sizeof hosts_path, "%s/known_hosts", data_dir);
     snprintf(profiles_path, sizeof profiles_path, "%s/profiles.tsv", data_dir);
     /* Wi-Fi must initialize before Mbed TLS requests entropy from Wifi_Random. */
-    if (!Wifi_InitDefault(WFC_CONNECT | WIFI_ATTEMPT_DSI_MODE)) {
-        acknowledge("Wi-Fi connection failed.\r\nConfigure a saved connection\r\nin DSi System "
-                    "Settings.\r\n");
+    if (!wifi_start())
         return 1;
-    }
-    struct in_addr ip = {.s_addr = Wifi_GetIP()};
-    char connected[100];
-    snprintf(connected, sizeof connected, "Wi-Fi connected: %s", inet_ntoa(ip));
-    status(NULL, connected);
     SshProfile profiles[8];
     int count = profiles_load(profiles_path, profiles, 8);
     for (;;) {
