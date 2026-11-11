@@ -25,7 +25,7 @@ def main():
         raise SystemExit('Build checksum mismatch')
     part = Path('/dev/disk/by-uuid', UUID).resolve(strict=True)
     disk = Path('/dev', run('lsblk', '-nro', 'PKNAME', str(part)))
-    info = json.loads(run('lsblk', '-bJ', '-o', 'PATH,SIZE,RM,LABEL,UUID', str(disk)))['blockdevices'][0]
+    info = json.loads(run('lsblk', '-bJ', '--tree', '-o', 'PATH,SIZE,RM,LABEL,UUID', str(disk)))['blockdevices'][0]
     if info['size'] != SIZE or not info['rm']:
         raise SystemExit('Unexpected device size or non-removable target')
     children = info.get('children', [])
