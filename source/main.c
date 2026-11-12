@@ -408,6 +408,10 @@ static void wifi_progress(const char *stage, uint32_t start, int profiles, int n
     snprintf(message, sizeof message,
              "%s (%lus)\nSaved profiles: %d  APs: %d\nSTART: cancel\nTouch keys remain active.",
              stage, (unsigned long)((millis(NULL) - start) / 1000), profiles, networks);
+    if (profiles < 0)
+        snprintf(message, sizeof message,
+                 "%s (%lus)\nWaiting for ARM7/driver.\nSTART: cancel\nTouch keys remain active.",
+                 stage, (unsigned long)((millis(NULL) - start) / 1000));
     status(NULL, message);
 }
 static int wifi_start(void) {
@@ -452,7 +456,7 @@ static int wifi_start(void) {
             term_feed(&terminal, &c, 1);
         }
         if (millis(NULL) - last_progress >= 1000) {
-            wifi_progress("Hardware init", start, 0, 0);
+            wifi_progress("Hardware init", start, -1, 0);
             last_progress = millis(NULL);
         }
     }
