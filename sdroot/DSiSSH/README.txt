@@ -39,3 +39,13 @@ One active session. No SFTP or onboard VPN. DNS resolution and cryptographic ope
 can briefly pause input. Servers must permit the selected authentication method.
 
 Build/deployment checks do not replace a launch and login test on the physical DSi.
+
+Wi-Fi startup-2:
+A at Wi-Fi setup selects the DSi/WPA2 radio (default after 3 seconds).
+X selects the DS-compatible radio for existing open/WEP networks only.
+R opens a touch-keyboard test. Do not change router security for this test.
+SD and radio initialization have 15-second watchdogs; connection has a 45-second limit.
+A moving counter and key echo show that input remains responsive.
+If hardware initialization times out, power OFF before trying another radio mode.
+DSiSSH/wifi-startup.log records startup stages, saved-profile count and IPv4 status.
+Unlaunch Wi-Fi boot and BlocksDS use different software stacks.

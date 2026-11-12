@@ -31,6 +31,11 @@ def main():
     children = info.get('children', [])
     if not any(c['uuid'] == UUID and c['label'] == '4GB' for c in children):
         raise SystemExit('Console SD identity does not match')
+    mounted = subprocess.run(['findmnt', '-rn', '-S', str(part), '-o', 'TARGET'],
+                             text=True, capture_output=True)
+    if mounted.returncode:
+        subprocess.run(['udisksctl', 'mount', '-b', str(part), '-o', 'ro',
+                        '--no-user-interaction'], check=True)
     mount = Path(run('findmnt', '-rn', '-S', str(part), '-o', 'TARGET'))
     if not (mount / 'BOOT.NDS').is_file() or not (mount / '_nds/TWiLightMenu').is_dir():
         raise SystemExit('Expected TWiLight Menu++ files are absent')

@@ -7,4 +7,9 @@ ln -sfn ../../source .cache/ui-preview/source
 ln -sfn ../../include .cache/ui-preview/include
 ln -sfn ../../../build/deps .cache/ui-preview/build/deps
 cd .cache/ui-preview
-CFLAGS=-DDSISSH_PREVIEW make -f ../../Makefile -j4
+case "${1:-terminal}" in
+    terminal) preview_define=-DDSISSH_PREVIEW ;;
+    wifi) preview_define=-DDSISSH_WIFI_PREVIEW ;;
+    *) echo "Usage: scripts/preview.sh [terminal|wifi]" >&2; exit 1 ;;
+esac
+CFLAGS="$preview_define" make -B -f ../../Makefile -j4

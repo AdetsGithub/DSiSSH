@@ -25,6 +25,16 @@ The server must be reachable from the DSi's network, have SSH enabled, and permi
 
 The display is 32 columns by 24 rows, with a VT100 subset, 16 colours, alternate screen, scrolling regions, cursor queries and 256 lines of scrollback. UTF-8 box drawing is approximated with ASCII; other Unicode becomes `?`. There is one active session, no SFTP, and no onboard VPN. DNS resolution and individual cryptographic operations can pause input briefly.
 
+## Wi-Fi startup troubleshooting
+
+The `startup-2` build replaces the original blocking autoconnect call. Startup now labels SD-card access, radio initialization, and association separately. SD/radio initialization runs on a worker with a 15-second watchdog; association and IPv4 acquisition time out after 45 seconds. Input and an elapsed-time counter stay active while waiting. A driver that times out may still hold locks: power off before retrying it.
+
+At the initial Wi-Fi menu, **A** selects the DSi radio with WPA2 support (also selected automatically after three seconds), **X** selects the DS-compatible radio, and **R** opens a keyboard test. The DS-compatible radio is only for existing open/WEP networks and does not support WPA2. Unlaunch Wi-Fi boot uses its own software; its successful connection does not establish BlocksDS driver compatibility. Do not change router security to test this option.
+
+`DSiSSH/wifi-startup.log` records the selected driver, initialization result, number of saved profiles, association transitions, and assigned IPv4 address. No network passwords are logged. After a connection timeout, **A** retries saved profiles and **START** exits. A valid IPv4 address is sufficient to continue even if DHCP supplies no DNS server; enter numeric SSH addresses in that case.
+
+The emulator fault-injection build (`scripts/preview.sh wifi`) deliberately stalls the initialization worker. It verifies that the counter and touchscreen remain active and that the timeout screen appears; it cannot verify a real DSi radio connection.
+
 ## Keys and server identity
 
 Use a dedicated **RSA or ECDSA private key in PEM format**, with its public-key companion named `<private-file>.pub`. Encrypted RSA PEM keys and ECDSA PEM key authentication are covered by integration tests. OpenSSH-format and Ed25519 private keys are not supported by this backend.
@@ -64,7 +74,7 @@ The build image pins the BlocksDS base digest and verifies the SHA-256 of the Mb
 - `dist/SHA256SUMS`: binary checksum.
 - `dist/toolchain-packages.txt`: installed target package versions.
 
-ARM7 uses the SDK's DSWiFi core. Wi-Fi initializes before Mbed TLS obtains entropy from `Wifi_Random`. The application refuses DS mode so it cannot silently fall back to an insecure Wi-Fi setup.
+ARM7 uses the SDK's DSWiFi core. Wi-Fi initializes before Mbed TLS obtains entropy from `Wifi_Random`. The application requires DSi execution mode. The radio can independently use the DSi driver or the DS-compatible driver.
 
 ## Tests
 
