@@ -9,4 +9,5 @@ INCLUDEDIRS := include build/deps/include
 LIBS := -lssh2 -lmbedcrypto -ldswifi9 -lnds9
 LIBDIRS := build/deps $(BLOCKSDSEXT)/mbedtls $(BLOCKSDS)/libs/dswifi $(BLOCKSDS)/libs/libnds
 CFLAGS += -std=gnu11 -Wextra
+LDFLAGS += -Wl,--wrap=dldiGetInternal
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile
