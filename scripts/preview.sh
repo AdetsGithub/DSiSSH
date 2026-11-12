@@ -10,6 +10,7 @@ cd .cache/ui-preview
 case "${1:-terminal}" in
     terminal) preview_define=-DDSISSH_PREVIEW ;;
     wifi) preview_define=-DDSISSH_WIFI_PREVIEW ;;
-    *) echo "Usage: scripts/preview.sh [terminal|wifi]" >&2; exit 1 ;;
+    sd) preview_define=-DDSISSH_SD_PREVIEW ;;
+    *) echo "Usage: scripts/preview.sh [terminal|wifi|sd]" >&2; exit 1 ;;
 esac
 CFLAGS="$preview_define" make -B -f ../../Makefile -j4

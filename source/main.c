@@ -15,7 +15,6 @@ static Keyboard *keyboard;
 static uint8_t glyphs[256][8];
 static uint16_t colors[16];
 static uint16_t *pixels;
-static volatile uint32_t frames;
 static char queue[512];
 static size_t queued;
 static int session_active;
@@ -23,12 +22,24 @@ static unsigned keys;
 static int typed;
 static const char *data_dir = "sd:/DSiSSH";
 static char hosts_path[96], profiles_path[96];
-static void vblank(void) {
-    frames++;
+/* ARM9 timers 0+1 are dedicated to a monotonic clock. They do not generate
+ * IRQs and do not depend on a loader/driver preserving our VBlank handler.
+ * Timer 2 belongs to libnds; DSWiFi reserves timer 3. */
+static void clock_init(void) {
+    TIMER0_CR = TIMER1_CR = 0;
+    TIMER0_DATA = TIMER1_DATA = 0;
+    TIMER1_CR = TIMER_ENABLE | TIMER_CASCADE;
+    TIMER0_CR = TIMER_ENABLE | ClockDivider_1024;
 }
 static uint32_t millis(void *ctx) {
     (void)ctx;
-    return (frames / 60u) * 1000u + (frames % 60u) * 1000u / 60u;
+    uint16_t hi, lo;
+    do {
+        hi = TIMER1_DATA;
+        lo = TIMER0_DATA;
+    } while (hi != TIMER1_DATA);
+    uint32_t ticks = ((uint32_t)hi << 16) | lo;
+    return (uint32_t)(((uint64_t)ticks * 1024000u) / BUS_CLOCK);
 }
 static void draw(void) {
     if (!terminal.dirty)
@@ -68,9 +79,13 @@ static void status(void *ctx, const char *s) {
     }
     consoleSelect(&lower);
     consoleClear();
-    printf("DSiSSH\n%.200s\n", s);
+    /* Do not use stdio here. A worker can hold stdout/the libc lock while
+     * waiting for hardware. Progress reporting must not wait for that lock. */
+    consolePrintString("DSiSSH\n");
+    consolePrintString(s);
+    consolePrintChar('\n');
     if (session_active)
-        printf("Y:Ctrl X:Alt R:Esc\nL+Up/Down: scrollback\nSTART: disconnect\n");
+        consolePrintString("Y:Ctrl X:Alt R:Esc\nL+Up/Down: scrollback\nSTART: disconnect\n");
 }
 static void enqueue(const char *s, size_t n) {
     if (n <= sizeof queue - queued) {
@@ -279,8 +294,8 @@ static void init_ui(void) {
     keyboardModifierModeSet(KeyboardModifiersStickOnce);
     keyboardShow();
     keysSetRepeat(25, 5);
-    irqSet(IRQ_VBLANK, vblank);
     irqEnable(IRQ_VBLANK);
+    clock_init();
     term_init(&terminal);
 }
 /* Filesystem initialization also talks to the ARM7. Label and bound it
@@ -288,26 +303,29 @@ static void init_ui(void) {
 static volatile int sd_done, sd_ok;
 static int sd_worker(void *unused) {
     (void)unused;
+#ifdef DSISSH_SD_PREVIEW
+    /* Regression: unlike a sleeping worker, this also holds stdout's lock. */
+    flockfile(stdout);
+    for (;;)
+        cothread_yield_irq(IRQ_VBLANK);
+#endif
     if (fatInitDefault()) {
         struct stat st;
         mkdir(data_dir, 0777);
-        if (stat(data_dir, &st)) {
-            data_dir = "fat:/DSiSSH";
-            mkdir(data_dir, 0777);
-        }
         sd_ok = stat(data_dir, &st) == 0 && S_ISDIR(st.st_mode);
     }
     sd_done = 1;
     return 0;
 }
 static int open_sd(void) {
-    screen("DSiSSH startup-2\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    screen("DSiSSH startup-3\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
         acknowledge("Cannot create SD worker.\r\nPower off and restart.");
         return 0;
     }
+    cothread_set_priority(worker, -1);
     uint32_t start = millis(NULL), last = start - 1000;
     while (!sd_done) {
         if (tick(NULL) < 0 || millis(NULL) - start >= 15000) {
@@ -433,10 +451,12 @@ static int wifi_start(void) {
         acknowledge("Could not create Wi-Fi worker.\r\nPower off and restart.");
         return 0;
     }
+    cothread_set_priority(worker, -1);
     uint32_t start = millis(NULL), last_progress = start - 1000;
     while (!wifi_init_done) {
         if (tick(NULL) < 0 || millis(NULL) - start >= 15000) {
-            wifi_log("Hardware initialization cancelled or timed out");
+            /* The ARM7 may also be unable to serve SD requests at this point.
+             * Do not perform a blocking filesystem write on the watchdog path. */
             screen("Wi-Fi hardware did not finish.\r\n\r\nThe ARM7/driver startup stalled.\r\nThis "
                    "is before network login.\r\n\r\nPower OFF before retrying.\r\nOn next launch, "
                    "press X for\r\nDS-compatible radio if your\r\nnetwork already supports "
@@ -561,12 +581,17 @@ int main(void) {
     }
     return 0;
 #endif
+#ifdef DSISSH_SD_PREVIEW
+    data_dir = "/nonexistent";
+    open_sd();
+    return 0;
+#endif
 #ifdef DSISSH_WIFI_PREVIEW
     data_dir = "/nonexistent";
     wifi_start();
     return 0;
 #endif
-    screen("DSiSSH startup-2\r\nChecking launch mode...\r\n");
+    screen("DSiSSH startup-3\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
         acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
