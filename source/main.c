@@ -1,8 +1,10 @@
 #include "ssh_client.h"
+#include "startup_log.h"
 #include "terminal.h"
 #include <dswifi9.h>
 #include <fat.h>
 #include <nds.h>
+#include <nds/arm9/sdmmc.h>
 #include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -301,6 +303,7 @@ static void init_ui(void) {
 /* Filesystem initialization also talks to the ARM7. Label and bound it
  * independently so a storage stall cannot masquerade as a network stall. */
 static volatile int sd_done, sd_ok;
+static volatile unsigned sd_flags = 0xff;
 static int sd_worker(void *unused) {
     (void)unused;
 #ifdef DSISSH_SD_PREVIEW
@@ -317,12 +320,14 @@ static int sd_worker(void *unused) {
     if (initialized || stat("sd:/", &st) == 0) {
         mkdir(data_dir, 0777);
         sd_ok = stat(data_dir, &st) == 0 && S_ISDIR(st.st_mode);
+        if (sd_ok)
+            sd_flags = sdmmc_GetDiskStatus();
     }
     sd_done = 1;
     return 0;
 }
 static int open_sd(void) {
-    screen("DSiSSH startup-3\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    screen("DSiSSH startup-4\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
@@ -371,12 +376,10 @@ static int open_sd(void) {
 static volatile int wifi_init_done, wifi_init_ok;
 static unsigned wifi_init_flags;
 static char wifi_log_path[128];
+static StartupLog wifi_trace;
 static void wifi_log(const char *message) {
-    FILE *file = fopen(wifi_log_path, "a");
-    if (!file)
-        return;
-    fprintf(file, "%lu ms: %s\n", (unsigned long)millis(NULL), message);
-    fclose(file);
+    /* No filesystem calls while radio initialization/scanning is active. */
+    startup_log_append(&wifi_trace, millis(NULL), message);
 }
 static int wifi_init_worker(void *unused) {
     (void)unused;
@@ -436,17 +439,147 @@ static void wifi_progress(const char *stage, uint32_t start, int profiles, int n
                  stage, (unsigned long)((millis(NULL) - start) / 1000));
     status(NULL, message);
 }
+/* All driver/IP queries stay off the UI thread, including the first scan.
+ * A stalled driver call must not prevent input or the connection deadline. */
+static volatile int connection_done, connection_cancel, connection_result;
+static volatile int connection_state, connection_call, connection_aps;
+static volatile uint32_t connection_ip, connection_polls;
+static int connection_worker(void *unused) {
+    (void)unused;
+    connection_call = 1;
+    Wifi_AutoConnect();
+    while (!connection_cancel) {
+        connection_call = 2;
+        int state = Wifi_AssocStatus();
+        connection_state = state;
+        connection_call = 3;
+        uint32_t ip = Wifi_GetIP();
+        connection_ip = ip;
+        connection_call = 4;
+        connection_aps = Wifi_GetNumAP();
+        connection_polls++;
+        connection_call = 0;
+        if ((state == ASSOCSTATUS_ASSOCIATED || state == ASSOCSTATUS_ACQUIRINGDHCP) && ip != 0 &&
+            ip != INADDR_NONE) {
+            connection_result = 1;
+            break;
+        }
+        if (state == ASSOCSTATUS_CANNOTCONNECT) {
+            connection_result = -1;
+            break;
+        }
+        cothread_yield_irq(IRQ_VBLANK);
+    }
+    if (connection_result != 1)
+        Wifi_DisconnectAP();
+    connection_done = 1;
+    return 0;
+}
+static const char *connection_name(void) {
+    switch (connection_call) {
+    case 1:
+        return "Starting network scan";
+    case 2:
+        return "Checking AP status";
+    case 3:
+        return "Checking IPv4 address";
+    case 4:
+        return "Checking visible networks";
+    }
+    int state = connection_state;
+    return state >= ASSOCSTATUS_DISCONNECTED && state <= ASSOCSTATUS_CANNOTCONNECT
+               ? ASSOCSTATUS_STRINGS[state]
+               : "Waiting for network";
+}
+static int connect_saved(int profiles) {
+    connection_done = connection_cancel = connection_result = 0;
+    connection_state = ASSOCSTATUS_DISCONNECTED;
+    connection_call = 1;
+    connection_ip = connection_polls = 0;
+    connection_aps = 0;
+    screen("Wi-Fi stage 2/2\r\nConnecting to saved network...\r\n\r\nTouch keys echo "
+           "below.\r\nSTART: cancel\r\n\r\n");
+    uint32_t start = millis(NULL), last = start;
+    wifi_progress("Starting network scan", start, profiles, 0);
+    cothread_t worker = cothread_create(connection_worker, NULL, 16 * 1024, 0);
+    if (worker < 0) {
+        acknowledge("Cannot create connection worker.");
+        return 0;
+    }
+    int cancelled = 0, previous = -1;
+    while (!connection_done && millis(NULL) - start < 45000) {
+        if (tick(NULL) < 0) {
+            cancelled = 1;
+            break;
+        }
+        if (typed > 0 && typed < 128) {
+            char c = (char)typed;
+            term_feed(&terminal, &c, 1);
+        }
+        int state = connection_state;
+        if (state != previous) {
+            char entry[120];
+            snprintf(entry, sizeof entry, "Association state %d, poll %lu", state,
+                     (unsigned long)connection_polls);
+            wifi_log(entry);
+            previous = state;
+        }
+        if (millis(NULL) - last >= 250) {
+            wifi_progress(connection_name(), start, profiles, connection_aps);
+            last = millis(NULL);
+        }
+    }
+    if (!connection_done) {
+        connection_cancel = 1;
+        uint32_t stop = millis(NULL);
+        status(NULL, "Stopping network worker...");
+        while (!connection_done && millis(NULL) - stop < 500)
+            tick(NULL);
+        if (!connection_done) {
+            char failure[256];
+            snprintf(failure, sizeof failure,
+                     "Wi-Fi driver call stalled:\r\n%s\r\n\r\nThe UI is still running.\r\nPower "
+                     "OFF before retrying.\r\n",
+                     connection_name());
+            screen(failure);
+            status(NULL, "Driver did not return.\nPower OFF before retrying.");
+            for (;;) {
+                tick(NULL);
+                if (typed > 0 && typed < 128) {
+                    char c = (char)typed;
+                    term_feed(&terminal, &c, 1);
+                }
+            }
+        }
+    }
+    while (!cothread_has_joined(worker))
+        cothread_yield_irq(IRQ_VBLANK);
+    cothread_delete(worker);
+    if (connection_result == 1) {
+        struct in_addr address = {.s_addr = connection_ip};
+        char entry[80];
+        snprintf(entry, sizeof entry, "IPv4 ready: %s", inet_ntoa(address));
+        wifi_log(entry);
+        status(NULL, entry);
+        return 1;
+    }
+    wifi_log(cancelled ? "Connection cancelled" : "Connection failed or timed out");
+    return cancelled ? 0 : -1;
+}
+
 static int wifi_start(void) {
     int dsi_radio = wifi_select_radio();
     if (dsi_radio < 0)
         return 0;
     snprintf(wifi_log_path, sizeof wifi_log_path, "%s/wifi-startup.log", data_dir);
-    FILE *log = fopen(wifi_log_path, "w");
-    if (log)
-        fclose(log);
-    else
-        acknowledge("Cannot write startup log.\r\nCheck the SD lock switch.\r\nA: continue without "
-                    "logging.");
+    if (startup_log_init(&wifi_trace, wifi_log_path)) {
+        char error[256];
+        snprintf(error, sizeof error,
+                 "Startup logging unavailable.\r\nError %d: %s\r\nNative SD flags: "
+                 "0x%02x\r\n\r\nA: continue without logging.",
+                 wifi_trace.error, strerror(wifi_trace.error), sd_flags);
+        acknowledge(error);
+    }
     wifi_init_flags = dsi_radio ? WIFI_ATTEMPT_DSI_MODE : WIFI_DS_MODE_ONLY;
     wifi_log(dsi_radio ? "Radio: DSi/WPA2" : "Radio: DS-compatible");
     screen("Wi-Fi stage 1/2\r\nInitializing Wi-Fi hardware...\r\n\r\nA counter should keep "
@@ -458,7 +591,7 @@ static int wifi_start(void) {
         acknowledge("Could not create Wi-Fi worker.\r\nPower off and restart.");
         return 0;
     }
-    cothread_set_priority(worker, -1);
+    /* lwIP threads inherit this worker's priority: keep it at main's 0. */
     uint32_t start = millis(NULL), last_progress = start - 1000;
     while (!wifi_init_done) {
         if (tick(NULL) < 0 || millis(NULL) - start >= 15000) {
@@ -508,53 +641,9 @@ static int wifi_start(void) {
         return 0;
     }
     for (;;) {
-        Wifi_AutoConnect();
-        screen("Wi-Fi stage 2/2\r\nConnecting to saved network...\r\n\r\nTouch keys echo "
-               "below.\r\nSTART: cancel\r\n\r\n");
-        start = millis(NULL);
-        last_progress = start - 1000;
-        int previous = -1, state = ASSOCSTATUS_DISCONNECTED;
-        while (millis(NULL) - start < 45000) {
-            if (tick(NULL) < 0) {
-                Wifi_DisconnectAP();
-                wifi_log("Connection cancelled");
-                return 0;
-            }
-            state = Wifi_AssocStatus();
-            const char *name =
-                state >= ASSOCSTATUS_DISCONNECTED && state <= ASSOCSTATUS_CANNOTCONNECT
-                    ? ASSOCSTATUS_STRINGS[state]
-                    : "Unknown state";
-            if (state != previous) {
-                snprintf(message, sizeof message, "Association state %d: %s", state, name);
-                wifi_log(message);
-                previous = state;
-            }
-            /* This client currently requires IPv4. Do not wait indefinitely for
-             * DNS: numeric SSH hosts still work if DHCP supplied no DNS server. */
-            uint32_t ip = Wifi_GetIP();
-            if ((state == ASSOCSTATUS_ASSOCIATED || state == ASSOCSTATUS_ACQUIRINGDHCP) &&
-                ip != 0 && ip != INADDR_NONE) {
-                struct in_addr address = {.s_addr = ip};
-                snprintf(message, sizeof message, "IPv4 ready: %s", inet_ntoa(address));
-                wifi_log(message);
-                status(NULL, message);
-                return 1;
-            }
-            if (state == ASSOCSTATUS_CANNOTCONNECT)
-                break;
-            if (typed > 0 && typed < 128) {
-                char c = (char)typed;
-                term_feed(&terminal, &c, 1);
-            }
-            if (millis(NULL) - last_progress >= 1000) {
-                wifi_progress(name, start, profiles, Wifi_GetNumAP());
-                last_progress = millis(NULL);
-            }
-        }
-        Wifi_DisconnectAP();
-        snprintf(message, sizeof message, "Connection stopped in association state %d", state);
-        wifi_log(message);
+        int result = connect_saved(profiles);
+        if (result >= 0)
+            return result;
         screen("Wi-Fi connection stopped.\r\n\r\nA: retry saved profiles\r\nR: test "
                "keyboard\r\nSTART: exit\r\n\r\nCheck DSi System Settings and\r\n2.4 GHz network "
                "compatibility.\r\n\r\nLog: DSiSSH/wifi-startup.log\r\n");
@@ -572,8 +661,60 @@ static int wifi_start(void) {
     }
 }
 
+#ifdef DSISSH_NET_PREVIEW
+static int busy_packet_worker(void *unused) {
+    (void)unused;
+    /* Model an update thread with an inexhaustible queue of radio events. */
+    for (;;)
+        cothread_yield();
+    return 0;
+}
+static void network_scheduling_preview(void) {
+    screen(
+        "Wi-Fi stage 2/2 test\r\nAlways-ready packet worker\r\n\r\nTouch keys echo below.\r\n\r\n");
+    status(NULL, "Network work (0s)\nSTART: cancel");
+    cothread_t worker = cothread_create(busy_packet_worker, NULL, 8192, 0);
+    if (worker < 0) {
+        acknowledge("Could not create test worker.");
+        return;
+    }
+    cothread_set_priority(worker, 32); /* The pinned DSWiFi request. */
+    uint32_t start = millis(NULL), last = start;
+    while (millis(NULL) - start < 10000) {
+        if (tick(NULL) < 0)
+            break;
+        if (typed > 0 && typed < 128) {
+            char c = (char)typed;
+            term_feed(&terminal, &c, 1);
+        }
+        if (millis(NULL) - last >= 250) {
+            char message[100];
+            snprintf(message, sizeof message,
+                     "Network work (%lus)\nWorker priority: %d\nSTART: cancel",
+                     (unsigned long)((millis(NULL) - start) / 1000), cothread_get_priority(worker));
+            status(NULL, message);
+            last = millis(NULL);
+        }
+    }
+    cothread_delete(worker);
+    screen("Network scheduling test passed.\r\n\r\nThe UI received CPU time while\r\nthe packet "
+           "worker stayed busy.\r\n\r\nTouch keys echo below.\r\n\r\n");
+    status(NULL, "10-second deadline completed.\nSTART: exit");
+    while (tick(NULL) >= 0) {
+        if (typed > 0 && typed < 128) {
+            char c = (char)typed;
+            term_feed(&terminal, &c, 1);
+        }
+    }
+}
+#endif
+
 int main(void) {
     init_ui();
+#ifdef DSISSH_NET_PREVIEW
+    network_scheduling_preview();
+    return 0;
+#endif
 #ifdef DSISSH_PREVIEW
     status(NULL, "Connected. UI preview only");
     screen("DSiSSH terminal preview\r\n\r\n"
@@ -598,7 +739,7 @@ int main(void) {
     wifi_start();
     return 0;
 #endif
-    screen("DSiSSH startup-3\r\nChecking launch mode...\r\n");
+    screen("DSiSSH startup-4\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
         acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
@@ -610,8 +751,15 @@ int main(void) {
     snprintf(hosts_path, sizeof hosts_path, "%s/known_hosts", data_dir);
     snprintf(profiles_path, sizeof profiles_path, "%s/profiles.tsv", data_dir);
     /* Wi-Fi must initialize before Mbed TLS requests entropy from Wifi_Random. */
-    if (!wifi_start())
+    if (!wifi_start()) {
+        if (wifi_init_done && wifi_init_ok) {
+            Wifi_DisableWifi();
+            cothread_yield_irq(IRQ_VBLANK);
+            cothread_yield_irq(IRQ_VBLANK);
+            startup_log_flush(&wifi_trace);
+        }
         return 1;
+    }
     SshProfile profiles[8];
     int count = profiles_load(profiles_path, profiles, 8);
     for (;;) {
@@ -679,5 +827,8 @@ int main(void) {
     }
     Wifi_DisconnectAP();
     Wifi_DisableWifi();
+    cothread_yield_irq(IRQ_VBLANK);
+    cothread_yield_irq(IRQ_VBLANK);
+    startup_log_flush(&wifi_trace);
     return 0;
 }
