@@ -10,6 +10,8 @@ cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,un
 build/native/terminal-test
 cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude source/profiles.c source/storage.c tests/fat_rename.c -Wl,--wrap=rename tests/profiles_test.c -o build/native/profiles-test
 build/native/profiles-test
+cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/startup_log.c tests/startup_log_test.c -o build/native/startup-log-test
+build/native/startup-log-test
 id dsisshtest >/dev/null 2>&1 || useradd -m -s /bin/sh dsisshtest
 printf 'dsisshtest:dsissh-test-only\n' | chpasswd
 for name in test-server-key test-bad-server test-client-key; do
