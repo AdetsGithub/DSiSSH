@@ -40,7 +40,7 @@ can briefly pause input. Servers must permit the selected authentication method.
 
 Build/deployment checks do not replace a launch and login test on the physical DSi.
 
-Wi-Fi startup-2:
+Wi-Fi startup-3:
 A at Wi-Fi setup selects the DSi/WPA2 radio (default after 3 seconds).
 X selects the DS-compatible radio for existing open/WEP networks only.
 R opens a touch-keyboard test. Do not change router security for this test.
@@ -49,3 +49,9 @@ A moving counter and key echo show that input remains responsive.
 If hardware initialization times out, power OFF before trying another radio mode.
 DSiSSH/wifi-startup.log records startup stages, saved-profile count and IPv4 status.
 Unlaunch Wi-Fi boot and BlocksDS use different software stacks.
+
+startup-3 fixes:
+Uses the native console SD driver only and skips the loader-patched DLDI probe.
+Progress uses direct console output, so a worker holding stdout cannot block it.
+Deadlines use independent hardware timers rather than a VBlank callback.
+The SD fault test holds stdout while stalled and checks input and the watchdog.

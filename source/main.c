@@ -309,8 +309,12 @@ static int sd_worker(void *unused) {
     for (;;)
         cothread_yield_irq(IRQ_VBLANK);
 #endif
-    if (fatInitDefault()) {
-        struct stat st;
+    bool initialized = fatInitDefault();
+    struct stat st;
+    /* An old loader may call the console card "fat:" in argv. The SDK can
+     * then report failure for the deliberately disabled DLDI mount even
+     * though its native sd: mount succeeded. Use the explicit console drive. */
+    if (initialized || stat("sd:/", &st) == 0) {
         mkdir(data_dir, 0777);
         sd_ok = stat(data_dir, &st) == 0 && S_ISDIR(st.st_mode);
     }
@@ -440,6 +444,9 @@ static int wifi_start(void) {
     FILE *log = fopen(wifi_log_path, "w");
     if (log)
         fclose(log);
+    else
+        acknowledge("Cannot write startup log.\r\nCheck the SD lock switch.\r\nA: continue without "
+                    "logging.");
     wifi_init_flags = dsi_radio ? WIFI_ATTEMPT_DSI_MODE : WIFI_DS_MODE_ONLY;
     wifi_log(dsi_radio ? "Radio: DSi/WPA2" : "Radio: DS-compatible");
     screen("Wi-Fi stage 1/2\r\nInitializing Wi-Fi hardware...\r\n\r\nA counter should keep "
@@ -581,7 +588,7 @@ int main(void) {
     }
     return 0;
 #endif
-#ifdef DSISSH_SD_PREVIEW
+#if defined(DSISSH_SD_PREVIEW) || defined(DSISSH_DLDI_PREVIEW)
     data_dir = "/nonexistent";
     open_sd();
     return 0;
