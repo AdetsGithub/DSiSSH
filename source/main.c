@@ -405,6 +405,9 @@ static int save_checkpoint(void *unused) {
  * appends to wifi_trace, so a blocked SD request cannot block input or race
  * with the buffer being written. Never launch a second outstanding write. */
 static void poll_checkpoint(int force) {
+    /* Preserve a forced request even when the previous write is still busy. */
+    if (force)
+        checkpoint_at = millis(NULL) - 5000;
     if (checkpoint_worker >= 0) {
         if (!checkpoint_done || !cothread_has_joined(checkpoint_worker))
             return;
@@ -432,6 +435,8 @@ static const char *checkpoint_status(void) {
         return "unavailable";
     if (checkpoint_worker >= 0)
         return "saving";
+    if (wifi_trace.used)
+        return "pending";
     return checkpoint_saved ? "saved" : "header only";
 }
 static void flush_trace_on_exit(void) {
@@ -522,6 +527,7 @@ static void wifi_progress(const char *stage, uint32_t start, int profiles, int n
  * A stalled driver call must not prevent input or the connection deadline. */
 static volatile int connection_done, connection_cancel, connection_result;
 static volatile int connection_state, connection_call, connection_aps;
+static volatile int connection_known, connection_compatible;
 static volatile uint32_t connection_ip, connection_polls;
 static int connection_worker(void *unused) {
     (void)unused;
@@ -551,6 +557,20 @@ static int connection_worker(void *unused) {
         connection_aps = Wifi_GetNumAP();
 #endif
         connection_polls++;
+#ifndef DSISSH_CONNECT_PREVIEW
+        if (connection_polls % 60 == 1) {
+            int known = 0, compatible = 0;
+            for (int i = 0; i < connection_aps; i++) {
+                Wifi_AccessPoint ap;
+                if (Wifi_GetAPData(i, &ap) != WIFI_RETURN_OK)
+                    continue;
+                known += !!(ap.flags & WFLAG_APDATA_CONFIG_IN_WFC);
+                compatible += !!(ap.flags & WFLAG_APDATA_COMPATIBLE);
+            }
+            connection_known = known;
+            connection_compatible = compatible;
+        }
+#endif
         connection_call = 0;
         if ((state == ASSOCSTATUS_ASSOCIATED || state == ASSOCSTATUS_ACQUIRINGDHCP) && ip != 0 &&
             ip != INADDR_NONE) {
@@ -592,6 +612,7 @@ static int connect_saved(int profiles) {
     connection_call = 1;
     connection_ip = connection_polls = 0;
     connection_aps = 0;
+    connection_known = connection_compatible = 0;
     screen("Wi-Fi stage 2/2\r\nConnecting to saved network...\r\n\r\nTouch keys echo "
            "below.\r\nSTART: cancel\r\n\r\n");
     uint32_t start = millis(NULL), last = start, last_trace = start - 5000;
@@ -632,9 +653,11 @@ static int connect_saved(int profiles) {
         if (millis(NULL) - last_trace >= 5000) {
             char entry[220];
             snprintf(entry, sizeof entry,
-                     "Scan: state=%d call=%d APs=%d polls=%lu frames=%lu buttons=%lu raw=%03x "
+                     "Scan: state=%d call=%d APs=%d known=%d compatible=%d polls=%lu frames=%lu "
+                     "buttons=%lu raw=%03x "
                      "touch=%lu ip=%08lx",
-                     state, connection_call, connection_aps, (unsigned long)connection_polls,
+                     state, connection_call, connection_aps, connection_known,
+                     connection_compatible, (unsigned long)connection_polls,
                      (unsigned long)input_frames, (unsigned long)button_events, raw_buttons,
                      (unsigned long)touch_events, (unsigned long)connection_ip);
             wifi_log(entry);
@@ -681,6 +704,13 @@ static int connect_saved(int profiles) {
         return 1;
     }
     wifi_log(cancelled ? "Connection cancelled" : "Connection failed or timed out");
+    char summary[160];
+    snprintf(summary, sizeof summary,
+             "Final: state=%d APs=%d known=%d compatible=%d frames=%lu buttons=%lu touch=%lu",
+             connection_state, connection_aps, connection_known, connection_compatible,
+             (unsigned long)input_frames, (unsigned long)button_events,
+             (unsigned long)touch_events);
+    wifi_log(summary);
     poll_checkpoint(1);
     return cancelled ? 0 : -1;
 }
