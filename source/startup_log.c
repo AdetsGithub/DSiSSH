@@ -13,7 +13,7 @@ int startup_log_init(StartupLog *log, const char *path) {
         log->error = errno ? errno : EIO;
         return -1;
     }
-    int failed = fputs("DSiSSH startup-4; live trace is buffered until clean exit.\n", file) < 0;
+    int failed = fputs("DSiSSH startup-5; trace checkpoints are saved during connection attempts.\n", file) < 0;
     if (fclose(file))
         failed = 1;
     if (failed) {

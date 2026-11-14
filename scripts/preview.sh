@@ -12,7 +12,8 @@ case "${1:-terminal}" in
     wifi) preview_define=-DDSISSH_WIFI_PREVIEW ;;
     sd) preview_define=-DDSISSH_SD_PREVIEW ;;
     dldi) preview_define=-DDSISSH_DLDI_PREVIEW ;;
+    connect) preview_define=-DDSISSH_CONNECT_PREVIEW ;;
     net) preview_define=-DDSISSH_NET_PREVIEW ;;
-    *) echo "Usage: scripts/preview.sh [terminal|wifi|sd|dldi|net]" >&2; exit 1 ;;
+    *) echo "Usage: scripts/preview.sh [terminal|wifi|sd|dldi|net|connect]" >&2; exit 1 ;;
 esac
 CFLAGS="$preview_define" make -B -f ../../Makefile -j4

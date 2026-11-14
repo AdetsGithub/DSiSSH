@@ -20,7 +20,8 @@ static uint16_t *pixels;
 static char queue[512];
 static size_t queued;
 static int session_active;
-static unsigned keys;
+static unsigned keys, pressed, held, raw_buttons;
+static uint32_t input_frames, button_events, touch_events;
 static int typed;
 static const char *data_dir = "sd:/DSiSSH";
 static char hosts_path[96], profiles_path[96];
@@ -104,13 +105,25 @@ static int tick(void *ctx) {
     draw();
     cothread_yield_irq(IRQ_VBLANK);
     scanKeys();
-    keys = keysDownRepeat();
+    /* Snapshot input before any UI/library callback can change SDK latches.
+     * ARM9 buttons are readable independently of ARM7 touch/FIFO delivery. */
+    static unsigned previous_buttons;
+    raw_buttons = (~REG_KEYINPUT) & 0x3ff;
+    held = (keysHeld() & ~0x3ffu) | raw_buttons;
+    pressed = (keysDown() & ~0x3ffu) | (raw_buttons & ~previous_buttons);
+    previous_buttons = raw_buttons;
+    keys = keysDownRepeat() | pressed;
+    input_frames++;
+    if (pressed & ~KEY_TOUCH)
+        button_events++;
     typed = keyboardUpdate();
+    if (typed > 0)
+        touch_events++;
     if (!session_active)
-        return (keysDown() & KEY_START) ? -1 : 0;
-    if (keysDown() & KEY_START)
+        return (pressed & KEY_START) ? -1 : 0;
+    if (pressed & KEY_START)
         return -1;
-    if (keysHeld() & KEY_L) {
+    if (held & KEY_L) {
         if (keys & KEY_UP)
             term_scroll_view(&terminal, 8);
         if (keys & KEY_DOWN)
@@ -141,7 +154,7 @@ static int tick(void *ctx) {
             c = '\r';
         if (c == '\b')
             c = 127;
-        if ((keysHeld() & KEY_Y) || keyboard->ctrlPressed) {
+        if ((held & KEY_Y) || keyboard->ctrlPressed) {
             if (c >= 'a' && c <= 'z')
                 c -= 32;
             if (c >= '@' && c <= '_')
@@ -149,7 +162,7 @@ static int tick(void *ctx) {
             else if (c == ' ')
                 c = 0;
         }
-        if ((keysHeld() & KEY_X) || keyboard->altPressed)
+        if ((held & KEY_X) || keyboard->altPressed)
             enqueue("\033", 1);
         char ch = (char)c;
         enqueue(&ch, 1);
@@ -214,9 +227,9 @@ static int trust(void *ctx, const char *host, const char *fingerprint) {
     for (;;) {
         if (tick(NULL) < 0)
             return 0;
-        if (keysDown() & KEY_A)
+        if (pressed & KEY_A)
             return 1;
-        if (keysDown() & KEY_B)
+        if (pressed & KEY_B)
             return 0;
     }
 }
@@ -225,7 +238,7 @@ static void acknowledge(const char *msg) {
     screen(msg);
     while (1) {
         tick(NULL);
-        if (keysDown() & KEY_A)
+        if (pressed & KEY_A)
             break;
     }
 }
@@ -249,7 +262,7 @@ static int choose_profile(SshProfile *list, int count) {
             sel = (sel + count) % (count + 1);
         if (keys & KEY_DOWN)
             sel = (sel + 1) % (count + 1);
-        if (keysDown() & KEY_A)
+        if (pressed & KEY_A)
             return sel;
     }
 }
@@ -327,7 +340,7 @@ static int sd_worker(void *unused) {
     return 0;
 }
 static int open_sd(void) {
-    screen("DSiSSH startup-4\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    screen("DSiSSH startup-5\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
@@ -377,6 +390,64 @@ static volatile int wifi_init_done, wifi_init_ok;
 static unsigned wifi_init_flags;
 static char wifi_log_path[128];
 static StartupLog wifi_trace;
+static StartupLog checkpoint;
+static cothread_t checkpoint_worker = -1;
+static volatile int checkpoint_done, checkpoint_result;
+static uint32_t checkpoint_at;
+static int checkpoint_saved;
+static int save_checkpoint(void *unused) {
+    (void)unused;
+    checkpoint_result = startup_log_flush(&checkpoint);
+    checkpoint_done = 1;
+    return 0;
+}
+/* A private snapshot belongs to the writer until it joins. The UI only
+ * appends to wifi_trace, so a blocked SD request cannot block input or race
+ * with the buffer being written. Never launch a second outstanding write. */
+static void poll_checkpoint(int force) {
+    if (checkpoint_worker >= 0) {
+        if (!checkpoint_done || !cothread_has_joined(checkpoint_worker))
+            return;
+        cothread_delete(checkpoint_worker);
+        checkpoint_worker = -1;
+        if (checkpoint_result) {
+            wifi_trace.writable = 0;
+            wifi_trace.error = checkpoint.error;
+        } else
+            checkpoint_saved = 1;
+    }
+    if (!wifi_trace.writable || !wifi_trace.used || (!force && millis(NULL) - checkpoint_at < 5000))
+        return;
+    checkpoint = wifi_trace;
+    checkpoint_done = 0;
+    checkpoint_worker = cothread_create(save_checkpoint, NULL, 16 * 1024, 0);
+    if (checkpoint_worker < 0)
+        return;
+    wifi_trace.used = 0;
+    wifi_trace.truncated = 0;
+    checkpoint_at = millis(NULL);
+}
+static const char *checkpoint_status(void) {
+    if (!wifi_trace.writable)
+        return "unavailable";
+    if (checkpoint_worker >= 0)
+        return "saving";
+    return checkpoint_saved ? "saved" : "header only";
+}
+static void flush_trace_on_exit(void) {
+    poll_checkpoint(1);
+    uint32_t start = millis(NULL);
+    while (checkpoint_worker >= 0 && millis(NULL) - start < 2000) {
+        tick(NULL);
+        poll_checkpoint(1);
+    }
+    /* Never exit through libc while a storage worker still owns its locks. */
+    if (checkpoint_worker >= 0) {
+        screen("SD log write did not return.\r\nPower OFF before removing SD.\r\n");
+        for (;;)
+            tick(NULL);
+    }
+}
 static void wifi_log(const char *message) {
     /* No filesystem calls while radio initialization/scanning is active. */
     startup_log_append(&wifi_trace, millis(NULL), message);
@@ -410,18 +481,25 @@ static void keyboard_test(void) {
 static int wifi_select_radio(void) {
     screen(
         "DSiSSH Wi-Fi setup\r\n\r\nA: DSi radio (WPA2)\r\nX: DS-compatible radio\r\nR: test touch "
-        "keyboard\r\nSTART: exit\r\n\r\nDSi radio starts in 3 seconds.\r\n\r\nDS-compatible mode "
+        "keyboard\r\nSTART: exit\r\n\r\nDSi radio starts in 8 seconds.\r\n\r\nDS-compatible mode "
         "uses only\r\nexisting open/WEP networks.\r\nIt does not support WPA2.\r\n");
     status(NULL, "A: DSi  X: DS-compatible\nR: keyboard test  START: exit");
     uint32_t start = millis(NULL);
-    while (millis(NULL) - start < 3000) {
+    while (millis(NULL) - start < 8000) {
         if (tick(NULL) < 0)
             return -1;
-        if (keysHeld() & KEY_X)
+        char message[160];
+        snprintf(message, sizeof message,
+                 "A: DSi/WPA2  X: DS mode\nR: keyboard test  START: exit\nButtons:%03x "
+                 "Touch:%lu\nAuto DSi in %lus",
+                 raw_buttons, (unsigned long)touch_events,
+                 (unsigned long)(8 - (millis(NULL) - start) / 1000));
+        status(NULL, message);
+        if (held & KEY_X)
             return 0;
-        if (keysDown() & KEY_A)
+        if (pressed & KEY_A)
             return 1;
-        if (keysDown() & KEY_R) {
+        if (pressed & KEY_R) {
             keyboard_test();
             return wifi_select_radio();
         }
@@ -431,8 +509,9 @@ static int wifi_select_radio(void) {
 static void wifi_progress(const char *stage, uint32_t start, int profiles, int networks) {
     char message[192];
     snprintf(message, sizeof message,
-             "%s (%lus)\nSaved profiles: %d  APs: %d\nSTART: cancel\nTouch keys remain active.",
-             stage, (unsigned long)((millis(NULL) - start) / 1000), profiles, networks);
+             "%s (%lus)\nProfiles: %d  APs: %d\nButtons:%03x Touch:%lu\nLog: %s  START: cancel",
+             stage, (unsigned long)((millis(NULL) - start) / 1000), profiles, networks, raw_buttons,
+             (unsigned long)touch_events, checkpoint_status());
     if (profiles < 0)
         snprintf(message, sizeof message,
                  "%s (%lus)\nWaiting for ARM7/driver.\nSTART: cancel\nTouch keys remain active.",
@@ -447,16 +526,30 @@ static volatile uint32_t connection_ip, connection_polls;
 static int connection_worker(void *unused) {
     (void)unused;
     connection_call = 1;
+#ifndef DSISSH_CONNECT_PREVIEW
     Wifi_AutoConnect();
+#endif
     while (!connection_cancel) {
         connection_call = 2;
+#ifdef DSISSH_CONNECT_PREVIEW
+        int state = ASSOCSTATUS_SEARCHING;
+#else
         int state = Wifi_AssocStatus();
+#endif
         connection_state = state;
         connection_call = 3;
+#ifdef DSISSH_CONNECT_PREVIEW
+        uint32_t ip = 0;
+#else
         uint32_t ip = Wifi_GetIP();
+#endif
         connection_ip = ip;
         connection_call = 4;
+#ifdef DSISSH_CONNECT_PREVIEW
+        connection_aps = 3;
+#else
         connection_aps = Wifi_GetNumAP();
+#endif
         connection_polls++;
         connection_call = 0;
         if ((state == ASSOCSTATUS_ASSOCIATED || state == ASSOCSTATUS_ACQUIRINGDHCP) && ip != 0 &&
@@ -470,8 +563,10 @@ static int connection_worker(void *unused) {
         }
         cothread_yield_irq(IRQ_VBLANK);
     }
+#ifndef DSISSH_CONNECT_PREVIEW
     if (connection_result != 1)
         Wifi_DisconnectAP();
+#endif
     connection_done = 1;
     return 0;
 }
@@ -499,7 +594,7 @@ static int connect_saved(int profiles) {
     connection_aps = 0;
     screen("Wi-Fi stage 2/2\r\nConnecting to saved network...\r\n\r\nTouch keys echo "
            "below.\r\nSTART: cancel\r\n\r\n");
-    uint32_t start = millis(NULL), last = start;
+    uint32_t start = millis(NULL), last = start, last_trace = start - 5000;
     wifi_progress("Starting network scan", start, profiles, 0);
     cothread_t worker = cothread_create(connection_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
@@ -507,7 +602,12 @@ static int connect_saved(int profiles) {
         return 0;
     }
     int cancelled = 0, previous = -1;
-    while (!connection_done && millis(NULL) - start < 45000) {
+#ifdef DSISSH_CONNECT_PREVIEW
+    const uint32_t deadline = 5000;
+#else
+    const uint32_t deadline = 45000;
+#endif
+    while (!connection_done && millis(NULL) - start < deadline) {
         if (tick(NULL) < 0) {
             cancelled = 1;
             break;
@@ -515,6 +615,11 @@ static int connect_saved(int profiles) {
         if (typed > 0 && typed < 128) {
             char c = (char)typed;
             term_feed(&terminal, &c, 1);
+        }
+        if (pressed & ~KEY_TOUCH) {
+            char entry[40];
+            snprintf(entry, sizeof entry, "[buttons %03x] ", pressed & ~KEY_TOUCH);
+            text(entry);
         }
         int state = connection_state;
         if (state != previous) {
@@ -524,6 +629,18 @@ static int connect_saved(int profiles) {
             wifi_log(entry);
             previous = state;
         }
+        if (millis(NULL) - last_trace >= 5000) {
+            char entry[220];
+            snprintf(entry, sizeof entry,
+                     "Scan: state=%d call=%d APs=%d polls=%lu frames=%lu buttons=%lu raw=%03x "
+                     "touch=%lu ip=%08lx",
+                     state, connection_call, connection_aps, (unsigned long)connection_polls,
+                     (unsigned long)input_frames, (unsigned long)button_events, raw_buttons,
+                     (unsigned long)touch_events, (unsigned long)connection_ip);
+            wifi_log(entry);
+            last_trace = millis(NULL);
+        }
+        poll_checkpoint(0);
         if (millis(NULL) - last >= 250) {
             wifi_progress(connection_name(), start, profiles, connection_aps);
             last = millis(NULL);
@@ -564,7 +681,34 @@ static int connect_saved(int profiles) {
         return 1;
     }
     wifi_log(cancelled ? "Connection cancelled" : "Connection failed or timed out");
+    poll_checkpoint(1);
     return cancelled ? 0 : -1;
+}
+
+static int connection_retry(void) {
+    screen("Wi-Fi connection stopped.\r\n\r\nA: retry saved profiles\r\nR: test "
+           "keyboard\r\nSTART: exit\r\n\r\nCheck DSi System Settings and\r\n2.4 GHz network "
+           "compatibility.\r\n\r\nLog: DSiSSH/wifi-startup.log\r\n");
+    if (!connection_aps)
+        text("No access points detected.\r\n");
+    else
+        text("APs seen; check saved settings.\r\n");
+    for (;;) {
+        if (tick(NULL) < 0)
+            return 0;
+        poll_checkpoint(0);
+        char message[160];
+        snprintf(message, sizeof message,
+                 "A: retry  R: keyboard test\nSTART: exit\nButtons:%03x Touch:%lu\nLog: %s",
+                 raw_buttons, (unsigned long)touch_events, checkpoint_status());
+        status(NULL, message);
+        if (pressed & KEY_A)
+            return 1;
+        if (pressed & KEY_R) {
+            keyboard_test();
+            screen("A: retry Wi-Fi\r\nSTART: exit");
+        }
+    }
 }
 
 static int wifi_start(void) {
@@ -634,6 +778,7 @@ static int wifi_start(void) {
     char message[160];
     snprintf(message, sizeof message, "Hardware ready; saved profiles: %d", profiles);
     wifi_log(message);
+    poll_checkpoint(1);
     if (profiles <= 0) {
         acknowledge("No saved Wi-Fi profiles found.\r\n\r\nConfigure a connection in\r\nDSi System "
                     "Settings. Unlaunch\r\nWi-Fi boot is a separate stack.\r\n\r\nLog: "
@@ -644,20 +789,8 @@ static int wifi_start(void) {
         int result = connect_saved(profiles);
         if (result >= 0)
             return result;
-        screen("Wi-Fi connection stopped.\r\n\r\nA: retry saved profiles\r\nR: test "
-               "keyboard\r\nSTART: exit\r\n\r\nCheck DSi System Settings and\r\n2.4 GHz network "
-               "compatibility.\r\n\r\nLog: DSiSSH/wifi-startup.log\r\n");
-        status(NULL, "A: retry  R: keyboard test\nSTART: exit");
-        for (;;) {
-            if (tick(NULL) < 0)
-                return 0;
-            if (keysDown() & KEY_A)
-                break;
-            if (keysDown() & KEY_R) {
-                keyboard_test();
-                screen("A: retry Wi-Fi\r\nSTART: exit");
-            }
-        }
+        if (!connection_retry())
+            return 0;
     }
 }
 
@@ -711,6 +844,13 @@ static void network_scheduling_preview(void) {
 
 int main(void) {
     init_ui();
+#ifdef DSISSH_CONNECT_PREVIEW
+    do {
+        if (connect_saved(1) >= 0)
+            return 0;
+    } while (connection_retry());
+    return 0;
+#endif
 #ifdef DSISSH_NET_PREVIEW
     network_scheduling_preview();
     return 0;
@@ -739,7 +879,7 @@ int main(void) {
     wifi_start();
     return 0;
 #endif
-    screen("DSiSSH startup-4\r\nChecking launch mode...\r\n");
+    screen("DSiSSH startup-5\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
         acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
@@ -756,8 +896,8 @@ int main(void) {
             Wifi_DisableWifi();
             cothread_yield_irq(IRQ_VBLANK);
             cothread_yield_irq(IRQ_VBLANK);
-            startup_log_flush(&wifi_trace);
         }
+        flush_trace_on_exit();
         return 1;
     }
     SshProfile profiles[8];
@@ -829,6 +969,6 @@ int main(void) {
     Wifi_DisableWifi();
     cothread_yield_irq(IRQ_VBLANK);
     cothread_yield_irq(IRQ_VBLANK);
-    startup_log_flush(&wifi_trace);
+    flush_trace_on_exit();
     return 0;
 }
