@@ -40,7 +40,7 @@ can briefly pause input. Servers must permit the selected authentication method.
 
 Build/deployment checks do not replace a launch and login test on the physical DSi.
 
-Wi-Fi startup-3:
+Wi-Fi startup-4:
 A at Wi-Fi setup selects the DSi/WPA2 radio (default after 3 seconds).
 X selects the DS-compatible radio for existing open/WEP networks only.
 R opens a touch-keyboard test. Do not change router security for this test.
@@ -55,3 +55,11 @@ Uses the native console SD driver only and skips the loader-patched DLDI probe.
 Progress uses direct console output, so a worker holding stdout cannot block it.
 Deadlines use independent hardware timers rather than a VBlank callback.
 The SD fault test holds stdout while stalled and checks input and the watchdog.
+
+startup-4 fixes:
+Stage-2 association and IP queries run off the UI thread.
+The SDK packet worker shares CPU priority with input and lwIP, preventing starvation.
+Continuing without a log disables all later log-file attempts.
+Logging errors show the actual errno and SD status, without assuming a lock switch.
+Live traces stay in RAM while connecting. They flush on clean exit after radio shutdown;
+forced power-off loses the buffered portion.
