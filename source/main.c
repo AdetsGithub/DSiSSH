@@ -258,8 +258,8 @@ static int choose_profile(SshProfile *list, int count) {
             text(line);
         }
         text(sel == count ? "> New connection\r\n" : "  New connection\r\n");
-        draw();
         text("\r\nTouch arrows: select\r\nTouch Enter: open/edit\r\n");
+        draw();
         status(NULL, "Up/Down: select\nA or touch Enter: open/edit\nSTART: quit");
         if (tick(NULL) < 0)
             return -1;

@@ -40,7 +40,7 @@ can briefly pause input. Servers must permit the selected authentication method.
 
 Build/deployment checks do not replace a launch and login test on the physical DSi.
 
-Wi-Fi startup-5:
+Wi-Fi startup-6:
 A at Wi-Fi setup selects the DSi/WPA2 radio (default after 8 seconds).
 X selects the DS-compatible radio for existing open/WEP networks only.
 R opens a touch-keyboard test. Do not change router security for this test.
@@ -56,7 +56,7 @@ Progress uses direct console output, so a worker holding stdout cannot block it.
 Deadlines use independent hardware timers rather than a VBlank callback.
 The SD fault test holds stdout while stalled and checks input and the watchdog.
 
-startup-5 fixes:
+startup-6 fixes:
 Stage-2 association and IP queries run off the UI thread.
 The SDK packet worker shares CPU priority with input and lwIP, preventing starvation.
 Continuing without a log disables all later log-file attempts.
@@ -64,10 +64,16 @@ Logging errors show the actual errno and SD status, without assuming a lock swit
 Live traces are checkpointed from a separate worker every five seconds during search.
 The retry screen reports whether a checkpoint was saved.
 
-Startup-5: DSi/WPA2 remains the default for WPA2-AES.
+Startup-6: DSi/WPA2 remains the default for WPA2-AES.
 R at the eight-second startup menu tests the touch keyboard.
 Button presses echo during search. The lower screen shows button state.
 Search diagnostics save every five seconds. At failure, wait for Log: saved
 before powering off. Log: saving means a write has not completed.
 If launch through TWiLight still fails, try NDS/DSiSSH.nds directly in
 Unlaunch's file browser. Physical WPA2 connectivity still needs testing.
+
+Startup-6: launch NDS/DSiSSH.nds from Unlaunch's file browser.
+The physical console connected successfully to WPA2 and acquired an IPv4 address.
+With no saved SSH hosts, the host/IP text field opens immediately.
+With saved hosts, touch Up/Down to select and Enter to open the fields.
+Passwords display asterisks. SSH terminal echo is supplied by the remote host.
