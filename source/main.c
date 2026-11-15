@@ -243,6 +243,10 @@ static void acknowledge(const char *msg) {
     }
 }
 static int choose_profile(SshProfile *list, int count) {
+    /* A first-time user has nothing to select. Open the host field while the
+     * on-screen keyboard is visible rather than silently discarding typing. */
+    if (!count)
+        return 0;
     int sel = 0;
     for (;;) {
         term_init(&terminal);
@@ -255,14 +259,15 @@ static int choose_profile(SshProfile *list, int count) {
         }
         text(sel == count ? "> New connection\r\n" : "  New connection\r\n");
         draw();
-        status(NULL, "Up/Down: select\nA: open/edit  START: quit");
+        text("\r\nTouch arrows: select\r\nTouch Enter: open/edit\r\n");
+        status(NULL, "Up/Down: select\nA or touch Enter: open/edit\nSTART: quit");
         if (tick(NULL) < 0)
             return -1;
-        if (keys & KEY_UP)
+        if ((keys & KEY_UP) || typed == DVK_UP)
             sel = (sel + count) % (count + 1);
-        if (keys & KEY_DOWN)
+        if ((keys & KEY_DOWN) || typed == DVK_DOWN)
             sel = (sel + 1) % (count + 1);
-        if (pressed & KEY_A)
+        if ((pressed & KEY_A) || typed == '\n' || typed == '\r')
             return sel;
     }
 }
@@ -340,7 +345,7 @@ static int sd_worker(void *unused) {
     return 0;
 }
 static int open_sd(void) {
-    screen("DSiSSH startup-5\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    screen("DSiSSH startup-6\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
@@ -874,6 +879,26 @@ static void network_scheduling_preview(void) {
 
 int main(void) {
     init_ui();
+#ifdef DSISSH_FORM_PREVIEW
+    SshProfile preview_profiles[1] = {{.host = "saved.example", .user = "test", .port = 22}};
+    /* Same chooser/prompt path as the application, without SD or radio. */
+    int preview_count = 0;
+    for (;;) {
+        if (choose_profile(preview_profiles, preview_count) < 0)
+            return 0;
+        char host[96] = {0};
+        if (!prompt("Host name or IPv4 address:", host, sizeof host, 0))
+            return 0;
+        screen("Host accepted:\r\n");
+        text(host);
+        text("\r\n\r\nA: saved-host menu\r\n");
+        do {
+            if (tick(NULL) < 0)
+                return 0;
+        } while (!(pressed & KEY_A));
+        preview_count = 1;
+    }
+#endif
 #ifdef DSISSH_CONNECT_PREVIEW
     do {
         if (connect_saved(1) >= 0)
@@ -909,7 +934,7 @@ int main(void) {
     wifi_start();
     return 0;
 #endif
-    screen("DSiSSH startup-5\r\nChecking launch mode...\r\n");
+    screen("DSiSSH startup-6\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
         acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
