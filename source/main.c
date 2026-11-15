@@ -88,7 +88,8 @@ static void status(void *ctx, const char *s) {
     consolePrintString(s);
     consolePrintChar('\n');
     if (session_active)
-        consolePrintString("Y:Ctrl X:Alt R:Esc\nL+Up/Down: scrollback\nSTART: disconnect\n");
+        consolePrintString(
+            "SELECT: Ctrl+C  R:Esc\nY:Ctrl X:Alt L+Up/Down:scroll\nSTART: disconnect\n");
 }
 static void enqueue(const char *s, size_t n) {
     if (n <= sizeof queue - queued) {
@@ -123,6 +124,12 @@ static int tick(void *ctx) {
         return (pressed & KEY_START) ? -1 : 0;
     if (pressed & KEY_START)
         return -1;
+    /* One press produces ETX even when the touch keyboard has a sticky Alt
+     * modifier or ARM7 X/Y input isn't available. Keep the SSH session open. */
+    if (pressed & KEY_SELECT) {
+        enqueue("\003", 1);
+        return 0;
+    }
     if (held & KEY_L) {
         if (keys & KEY_UP)
             term_scroll_view(&terminal, 8);
@@ -345,7 +352,7 @@ static int sd_worker(void *unused) {
     return 0;
 }
 static int open_sd(void) {
-    screen("DSiSSH startup-6\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    screen("DSiSSH startup-7\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
@@ -879,6 +886,21 @@ static void network_scheduling_preview(void) {
 
 int main(void) {
     init_ui();
+#ifdef DSISSH_INPUT_PREVIEW
+    status(NULL, "Connected. Input byte test");
+    screen("Input byte test\r\nCtrl, then c: expect 03\r\nSELECT: expect 03\r\nHold Y, tap c: "
+           "expect 03\r\n\r\n");
+    while (tick(NULL) >= 0) {
+        char bytes[512];
+        int n = input(NULL, bytes, sizeof bytes);
+        for (int i = 0; i < n; i++) {
+            char hex[8];
+            snprintf(hex, sizeof hex, "%02X ", (unsigned char)bytes[i]);
+            text(hex);
+        }
+    }
+    return 0;
+#endif
 #ifdef DSISSH_FORM_PREVIEW
     SshProfile preview_profiles[1] = {{.host = "saved.example", .user = "test", .port = 22}};
     /* Same chooser/prompt path as the application, without SD or radio. */
@@ -934,7 +956,7 @@ int main(void) {
     wifi_start();
     return 0;
 #endif
-    screen("DSiSSH startup-6\r\nChecking launch mode...\r\n");
+    screen("DSiSSH startup-7\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
         acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
