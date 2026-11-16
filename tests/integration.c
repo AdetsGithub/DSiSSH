@@ -11,6 +11,7 @@ typedef struct {
     char out[32768];
     size_t used;
     const char *send;
+    int interrupt_test;
 } Test;
 static uint32_t ms(void *ctx) {
     Test *t = ctx;
@@ -55,6 +56,13 @@ static void output(void *ctx, const char *s, size_t n) {
 }
 static int input(void *ctx, char *s, size_t n) {
     Test *t = ctx;
+    const char *ready = t->interrupt_test == 2 ? "RAW_READY\r\n" : "INT_READY\r\n";
+    if (t->interrupt_test && t->input_sent == 1 && strstr(t->out, ready)) {
+        assert(n > 0);
+        s[0] = 3;
+        t->input_sent = 2;
+        return 1;
+    }
     if (!t->send || t->input_sent)
         return 0;
     size_t len = strlen(t->send);
@@ -101,6 +109,21 @@ int main(void) {
     if (rc)
         fprintf(stderr, "PTY failed: %s\n", error);
     assert(rc == 0 && strstr(t.out, "PTY_OK") && strstr(t.out, "24 32"));
+    t = (Test){.interrupt_test = 1,
+               .send =
+                   "trap 'printf \"INT_CAUGHT\\n\"; exit' INT; printf 'INT_READY\\n'; sleep 30\r"};
+    rc = run(&p, "", path, &t, NULL, error);
+    if (rc || t.input_sent != 2 || !strstr(t.out, "INT_CAUGHT\r\n"))
+        fprintf(stderr, "PTY interrupt failed: rc=%d sent=%d %s\n%s\n", rc, t.input_sent, error,
+                t.out);
+    assert(rc == 0 && t.input_sent == 2 && strstr(t.out, "INT_CAUGHT\r\n"));
+    t = (Test){.interrupt_test = 2,
+               .send = "stty -isig -icanon -echo min 1 time 0; printf 'RAW_READY\\n'; "
+                       "od -An -tx1 -N1; stty sane; exit\r"};
+    rc = run(&p, "", path, &t, NULL, error);
+    if (rc || !strstr(t.out, " 03\r\n"))
+        fprintf(stderr, "Raw PTY Ctrl+C failed: %s\n%s\n", error, t.out);
+    assert(rc == 0 && t.input_sent == 2 && strstr(t.out, " 03\r\n"));
     strcpy(p.key, "local/test-client-rsa");
     t = (Test){0};
     assert(run(&p, "wrong-passphrase", path, &t, "true", error) < 0);
@@ -136,7 +159,8 @@ int main(void) {
     assert(run(&p, "", path, &t, "true", error) < 0 && strstr(error, "Cancelled"));
     t = (Test){.advance_per_tick = 10000};
     assert(run(&p, "", path, &t, "true", error) < 0 && strstr(error, "timed out"));
-    puts("SSH: fingerprints, password, ECDSA, encrypted RSA, PTY, stderr, FAT updates, refusal, "
+    puts("SSH: fingerprints, password, ECDSA, encrypted RSA, PTY, Ctrl+C signal/raw byte, stderr, "
+         "FAT updates, refusal, "
          "cancellation and timeout passed");
     return 0;
 }
