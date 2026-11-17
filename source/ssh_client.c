@@ -1,5 +1,9 @@
 #include "ssh_client.h"
+#include "ed25519_key.h"
+#include "monocypher-ed25519.h"
+#include "ssh_config.h"
 #include "storage.h"
+#include <arpa/inet.h>
 #include <errno.h>
 #include <libssh2.h>
 #include <mbedtls/base64.h>
@@ -22,11 +26,38 @@
 typedef struct {
     const SshHooks *h;
     LIBSSH2_SESSION *s;
+    LIBSSH2_CHANNEL *tunnel;
     int fd;
     uint32_t deadline;
     char *error;
     size_t size;
 } Client;
+static LIBSSH2_SEND_FUNC(tunnel_send) {
+    (void)socket;
+    (void)flags;
+    Client *c = *abstract;
+    ssize_t n = libssh2_channel_write(c->tunnel, buffer, length);
+    return n == LIBSSH2_ERROR_EAGAIN ? -EAGAIN : n < 0 ? -EIO : n;
+}
+static LIBSSH2_RECV_FUNC(tunnel_recv) {
+    (void)socket;
+    (void)flags;
+    Client *c = *abstract;
+    ssize_t n = libssh2_channel_read(c->tunnel, buffer, length);
+    if (n == LIBSSH2_ERROR_EAGAIN || (n == 0 && !libssh2_channel_eof(c->tunnel)))
+        return -EAGAIN;
+    return n < 0 ? -EIO : n;
+}
+static LIBSSH2_USERAUTH_PUBLICKEY_SIGN_FUNC(ed_sign) {
+    (void)session;
+    Ed25519Key *key = *abstract;
+    *sig = malloc(64);
+    if (!*sig)
+        return -1;
+    crypto_ed25519_sign(*sig, key->secret, data, data_len);
+    *sig_len = 64;
+    return 0;
+}
 static int fail(Client *c, const char *text) {
     snprintf(c->error, c->size, "%s", text);
     return -1;
@@ -113,6 +144,41 @@ static int connect_host(Client *c, const SshProfile *p) {
     }
     freeaddrinfo(list);
     return fail(c, "TCP connection failed; check host, port and firewall");
+}
+int ssh_probe_tcp(void *context, const char *host, unsigned port, unsigned timeout) {
+    const SshHooks *h = context;
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port)};
+    if (inet_aton(host, &a.sin_addr) == 0)
+        return 0;
+    int fd = socket(AF_INET, SOCK_STREAM, 0), ok = 0;
+    if (fd < 0)
+        return 0;
+    if (nonblock(fd) < 0) {
+        close(fd);
+        return 0;
+    }
+    int rc = connect(fd, (struct sockaddr *)&a, sizeof a);
+    if (!rc)
+        ok = 1;
+    else if (errno == EINPROGRESS || errno == EWOULDBLOCK || errno == EALREADY) {
+        uint32_t start = h->milliseconds(h->context);
+        while (h->milliseconds(h->context) - start < timeout) {
+            fd_set w;
+            FD_ZERO(&w);
+            FD_SET(fd, &w);
+            struct timeval tv = {0, 0};
+            if (select(fd + 1, NULL, &w, NULL, &tv) > 0) {
+                int err = 0;
+                socklen_t len = sizeof err;
+                ok = !getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) && !err;
+                break;
+            }
+            if (h->tick(h->context) < 0)
+                break;
+        }
+    }
+    close(fd);
+    return ok;
 }
 static int key_mask(int type) {
     switch (type) {
@@ -202,75 +268,157 @@ static int verify_host(Client *c, const SshProfile *p, const char *path) {
 }
 #define RETRY(call, stage)                                                                         \
     do {                                                                                           \
-        phase(&c, stage);                                                                          \
+        phase(c, stage);                                                                           \
         while ((rc = (call)) == LIBSSH2_ERROR_EAGAIN) {                                            \
-            if (wait_io(&c) < 0)                                                                   \
+            if (wait_io(c) < 0)                                                                    \
                 goto cleanup;                                                                      \
         }                                                                                          \
         if (rc < 0) {                                                                              \
-            ssh_fail(&c, stage);                                                                   \
+            ssh_fail(c, stage);                                                                    \
             goto cleanup;                                                                          \
         }                                                                                          \
     } while (0)
-int ssh_run(const SshProfile *p, const char *password, const char *known_hosts, const SshHooks *h,
-            const char *command, char *error, size_t error_size) {
-    Client c = {.h = h, .fd = -1, .error = error, .size = error_size};
+int ssh_run_route(const SshRoute *route, const char *password, const char *known_hosts,
+                  const SshHooks *h, const char *command, char *error, size_t error_size) {
+    if (!route || route->count < 1 || route->count > SSH_ROUTE_HOPS) {
+        snprintf(error, error_size, "Invalid SSH route");
+        return -1;
+    }
+    Client *clients = calloc((size_t)route->count, sizeof *clients);
+    if (!clients) {
+        snprintf(error, error_size, "Out of memory");
+        return -1;
+    }
+    for (int i = 0; i < route->count; i++)
+        clients[i] = (Client){.h = h, .fd = -1, .error = error, .size = error_size};
+    Client *c = &clients[0];
+    const SshProfile *p = &route->endpoint[0].profile;
     LIBSSH2_CHANNEL *ch = NULL;
     int rc, result = -1;
     int initialized = 0;
     if (error_size)
         error[0] = 0;
-    if (!profile_valid(p))
-        return fail(&c, "Invalid host, port or username");
-    if (connect_host(&c, p) < 0)
+    for (int i = 0; i < route->count; i++)
+        if (!profile_valid(&route->endpoint[i].profile)) {
+            fail(c, "Invalid host, port or username");
+            goto cleanup;
+        }
+    if (connect_host(c, p) < 0)
         goto cleanup;
     if (libssh2_init(0)) {
-        fail(&c, "SSH initialization failed");
+        fail(c, "SSH initialization failed");
         goto cleanup;
     }
     initialized = 1;
-    c.s = libssh2_session_init();
-    if (!c.s) {
-        fail(&c, "Cannot allocate SSH session");
-        goto cleanup;
-    }
-    libssh2_session_set_blocking(c.s, 0);
-    /* Require SHA-2 KEX, CTR ciphers and SHA-2 MACs; no legacy server changes. */
-    libssh2_session_method_pref(
-        c.s, LIBSSH2_METHOD_KEX,
-        "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group14-sha256");
-    libssh2_session_method_pref(
-        c.s, LIBSSH2_METHOD_HOSTKEY,
-        "ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256");
-    libssh2_session_method_pref(c.s, LIBSSH2_METHOD_CRYPT_CS, "aes128-ctr,aes256-ctr");
-    libssh2_session_method_pref(c.s, LIBSSH2_METHOD_CRYPT_SC, "aes128-ctr,aes256-ctr");
-    libssh2_session_method_pref(c.s, LIBSSH2_METHOD_MAC_CS, "hmac-sha2-256,hmac-sha2-512");
-    libssh2_session_method_pref(c.s, LIBSSH2_METHOD_MAC_SC, "hmac-sha2-256,hmac-sha2-512");
-    RETRY(libssh2_session_handshake(c.s, c.fd), "SSH handshake...");
-    h->status(h->context, "Checking server identity...");
-    if (verify_host(&c, p, known_hosts) < 0)
-        goto cleanup;
-    if (p->key[0]) {
-        char public_path[SSH_KEY_MAX + 5];
-        snprintf(public_path, sizeof public_path, "%s.pub", p->key);
-        FILE *public_file = fopen(public_path, "r");
-        const char *public_key = NULL;
-        if (public_file) {
-            fclose(public_file);
-            public_key = public_path;
+    for (int hop = 0; hop < route->count; hop++) {
+        c = &clients[hop];
+        p = &route->endpoint[hop].profile;
+        if (hop) {
+            Client *parent = &clients[hop - 1];
+            phase(c, "Opening ProxyJump tunnel...");
+            while (!(c->tunnel = libssh2_channel_direct_tcpip(parent->s, p->host, (int)p->port))) {
+                if (libssh2_session_last_errno(parent->s) != LIBSSH2_ERROR_EAGAIN) {
+                    ssh_fail(parent, "ProxyJump forwarding");
+                    goto cleanup;
+                }
+                if (wait_io(c) < 0)
+                    goto cleanup;
+            }
         }
-        RETRY(libssh2_userauth_publickey_fromfile(c.s, p->user, public_key, p->key, password),
-              "Authenticating key...");
-    } else {
-        RETRY(libssh2_userauth_password(c.s, p->user, password), "Authenticating password...");
-    }
-    phase(&c, "Opening session...");
-    while (!(ch = libssh2_channel_open_session(c.s))) {
-        if (libssh2_session_last_errno(c.s) != LIBSSH2_ERROR_EAGAIN) {
-            ssh_fail(&c, "Open channel");
+        c->s = libssh2_session_init_ex(NULL, NULL, NULL, c);
+        if (!c->s) {
+            fail(c, "Cannot allocate SSH session");
             goto cleanup;
         }
-        if (wait_io(&c) < 0)
+        if (c->tunnel) {
+            libssh2_session_callback_set2(c->s, LIBSSH2_CALLBACK_SEND,
+                                          (libssh2_cb_generic *)tunnel_send);
+            libssh2_session_callback_set2(c->s, LIBSSH2_CALLBACK_RECV,
+                                          (libssh2_cb_generic *)tunnel_recv);
+        }
+        libssh2_session_set_blocking(c->s, 0);
+        /* Require SHA-2 KEX, CTR ciphers and SHA-2 MACs; no legacy server changes. */
+        libssh2_session_method_pref(c->s, LIBSSH2_METHOD_KEX,
+                                    "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,"
+                                    "diffie-hellman-group14-sha256");
+        libssh2_session_method_pref(c->s, LIBSSH2_METHOD_HOSTKEY,
+                                    "ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,"
+                                    "rsa-sha2-512,rsa-sha2-256");
+        libssh2_session_method_pref(c->s, LIBSSH2_METHOD_CRYPT_CS, "aes128-ctr,aes256-ctr");
+        libssh2_session_method_pref(c->s, LIBSSH2_METHOD_CRYPT_SC, "aes128-ctr,aes256-ctr");
+        libssh2_session_method_pref(c->s, LIBSSH2_METHOD_MAC_CS, "hmac-sha2-256,hmac-sha2-512");
+        libssh2_session_method_pref(c->s, LIBSSH2_METHOD_MAC_SC, "hmac-sha2-256,hmac-sha2-512");
+        RETRY(libssh2_session_handshake(c->s, clients[0].fd), "SSH handshake...");
+        h->status(h->context, "Checking server identity...");
+        if (verify_host(c, p, known_hosts) < 0)
+            goto cleanup;
+        const SshEndpoint *ep = &route->endpoint[hop];
+        if (ep->identity_count || p->key[0]) {
+            int authenticated = 0;
+            int count = ep->identity_count ? ep->identity_count : 1;
+            for (int k = 0; k < count; k++) {
+                const char *path = ep->identity_count ? ep->identities[k] : p->key;
+                Ed25519Key key;
+                char key_error[160];
+                int format = ed25519_key_load(path, &key, key_error, sizeof key_error);
+                phase(c, "Authenticating key...");
+                if (format == 0) {
+                    void *abstract = &key;
+                    do {
+                        rc = libssh2_userauth_publickey(c->s, p->user, key.public_blob,
+                                                        sizeof key.public_blob, ed_sign, &abstract);
+                        if (rc == LIBSSH2_ERROR_EAGAIN && wait_io(c) < 0) {
+                            ed25519_key_wipe(&key);
+                            goto cleanup;
+                        }
+                    } while (rc == LIBSSH2_ERROR_EAGAIN);
+                    ed25519_key_wipe(&key);
+                } else if (format == 1) {
+                    char public_path[SSH_KEY_MAX + 5];
+                    snprintf(public_path, sizeof public_path, "%s.pub", path);
+                    FILE *pub = fopen(public_path, "r");
+                    const char *public_key = pub ? public_path : NULL;
+                    if (pub)
+                        fclose(pub);
+                    do {
+                        rc = libssh2_userauth_publickey_fromfile(c->s, p->user, public_key, path,
+                                                                 password);
+                        if (rc == LIBSSH2_ERROR_EAGAIN && wait_io(c) < 0)
+                            goto cleanup;
+                    } while (rc == LIBSSH2_ERROR_EAGAIN);
+                } else {
+                    if (count == 1) {
+                        fail(c, key_error);
+                        goto cleanup;
+                    }
+                    continue;
+                }
+                if (!rc) {
+                    authenticated = 1;
+                    break;
+                }
+                if (rc != LIBSSH2_ERROR_AUTHENTICATION_FAILED &&
+                    rc != LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED && rc != LIBSSH2_ERROR_FILE &&
+                    rc != LIBSSH2_ERROR_KEYFILE_AUTH_FAILED) {
+                    ssh_fail(c, "Key authentication");
+                    goto cleanup;
+                }
+            }
+            if (!authenticated) {
+                ssh_fail(c, "No configured identity accepted");
+                goto cleanup;
+            }
+        } else {
+            RETRY(libssh2_userauth_password(c->s, p->user, password), "Authenticating password...");
+        }
+    }
+    phase(c, "Opening session...");
+    while (!(ch = libssh2_channel_open_session(c->s))) {
+        if (libssh2_session_last_errno(c->s) != LIBSSH2_ERROR_EAGAIN) {
+            ssh_fail(c, "Open channel");
+            goto cleanup;
+        }
+        if (wait_io(c) < 0)
             goto cleanup;
     }
     if (command) {
@@ -302,7 +450,7 @@ int ssh_run(const SshProfile *p, const char *password, const char *known_hosts, 
             if (n > 0)
                 pending_off += (size_t)n;
             else if (n != LIBSSH2_ERROR_EAGAIN && n < 0) {
-                ssh_fail(&c, "Write");
+                ssh_fail(c, "Write");
                 goto cleanup;
             }
         }
@@ -313,11 +461,11 @@ int ssh_run(const SshProfile *p, const char *password, const char *known_hosts, 
                 if (n > 0) {
                     h->output(h->context, buf, (size_t)n);
                     if (command)
-                        c.deadline = h->milliseconds(h->context) + 60000;
+                        c->deadline = h->milliseconds(h->context) + 60000;
                 } else if (n == 0 || n == LIBSSH2_ERROR_EAGAIN)
                     break;
                 else {
-                    ssh_fail(&c, "Read");
+                    ssh_fail(c, "Read");
                     goto cleanup;
                 }
             }
@@ -325,8 +473,8 @@ int ssh_run(const SshProfile *p, const char *password, const char *known_hosts, 
             result = 0;
             break;
         }
-        if (command && (int32_t)(h->milliseconds(h->context) - c.deadline) >= 0) {
-            fail(&c, "Command timed out");
+        if (command && (int32_t)(h->milliseconds(h->context) - c->deadline) >= 0) {
+            fail(c, "Command timed out");
             goto cleanup;
         }
     }
@@ -340,14 +488,51 @@ cleanup:
         }
         libssh2_channel_free(ch);
     }
-    if (c.s) {
-        libssh2_session_disconnect(c.s, "DSiSSH closing");
+    for (int hop = route->count - 1; hop >= 0; hop--) {
+        Client *node = &clients[hop];
+        if (node->s) {
+            libssh2_session_disconnect(node->s, "DSiSSH closing");
+            uint32_t until = h->milliseconds(h->context) + 1000;
+            while (libssh2_session_free(node->s) == LIBSSH2_ERROR_EAGAIN) {
+                if ((int32_t)(h->milliseconds(h->context) - until) >= 0) {
+                    /* Close the shared transport so libssh2 can discard
+                     * pending shutdown packets and free all contexts. */
+                    if (clients[0].fd >= 0) {
+                        close(clients[0].fd);
+                        clients[0].fd = -1;
+                    }
+                }
+                h->tick(h->context);
+            }
+        }
+        if (node->tunnel) {
+            uint32_t until = h->milliseconds(h->context) + 1000;
+            while (libssh2_channel_free(node->tunnel) == LIBSSH2_ERROR_EAGAIN) {
+                if ((int32_t)(h->milliseconds(h->context) - until) >= 0 && clients[0].fd >= 0) {
+                    close(clients[0].fd);
+                    clients[0].fd = -1;
+                }
+                h->tick(h->context);
+            }
+        }
     }
-    if (c.fd >= 0)
-        close(c.fd);
-    if (c.s)
-        libssh2_session_free(c.s);
+    if (clients[0].fd >= 0)
+        close(clients[0].fd);
+    free(clients);
     if (initialized)
         libssh2_exit();
     return result;
+}
+int ssh_run(const SshProfile *p, const char *password, const char *known_hosts, const SshHooks *h,
+            const char *command, char *error, size_t error_size) {
+    SshRoute *route = calloc(1, sizeof *route);
+    if (!route) {
+        snprintf(error, error_size, "Out of memory");
+        return -1;
+    }
+    route->count = 1;
+    route->endpoint[0].profile = *p;
+    int rc = ssh_run_route(route, password, known_hosts, h, command, error, error_size);
+    free(route);
+    return rc;
 }

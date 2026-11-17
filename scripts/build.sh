@@ -18,6 +18,7 @@ wf-pacman -Q > dist/toolchain-packages.txt
 
 mkdir -p dist/licenses
 cp LICENSE dist/licenses/DSiSSH-MIT.txt
+cp third_party/Monocypher-LICENSE.md dist/licenses/Monocypher-LICENSE.md
 cp third_party/libssh2/COPYING dist/licenses/libssh2-BSD-3-Clause.txt
 cp "$BLOCKSDSEXT/mbedtls/LICENSE" dist/licenses/MbedTLS-LICENSE.txt
 while IFS= read -r -d '' notice; do

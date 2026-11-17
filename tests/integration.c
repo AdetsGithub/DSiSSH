@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "ssh_client.h"
+#include "ssh_config.h"
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -124,6 +125,29 @@ int main(void) {
     if (rc || !strstr(t.out, " 03\r\n"))
         fprintf(stderr, "Raw PTY Ctrl+C failed: %s\n%s\n", error, t.out);
     assert(rc == 0 && t.input_sent == 2 && strstr(t.out, " 03\r\n"));
+    strcpy(p.key, "local/test-client-ed25519");
+    t = (Test){0};
+    rc = run(&p, "", path, &t, "printf ED25519_OK", error);
+    if (rc)
+        fprintf(stderr, "Ed25519 login failed: %s\n", error);
+    assert(!rc && strstr(t.out, "ED25519_OK"));
+    SshRoute *route = calloc(1, sizeof *route);
+    assert(route);
+    route->count = 2;
+    route->endpoint[0].profile = p;
+    route->endpoint[1].profile = p;
+    /* Wrong identity before the accepted one exercises key-list fallback. */
+    route->endpoint[1].identity_count = 2;
+    strcpy(route->endpoint[1].identities[0], "local/test-bad-server");
+    strcpy(route->endpoint[1].identities[1], "local/test-client-ed25519");
+    t = (Test){0};
+    t.start = ms(NULL);
+    SshHooks jump_hooks = {tick, ms, status, trust, output, input, &t};
+    rc = ssh_run_route(route, "", path, &jump_hooks, "printf PROXYJUMP_OK", error, sizeof error);
+    if (rc)
+        fprintf(stderr, "ProxyJump failed: %s\n", error);
+    assert(!rc && strstr(t.out, "PROXYJUMP_OK"));
+    free(route);
     strcpy(p.key, "local/test-client-rsa");
     t = (Test){0};
     assert(run(&p, "wrong-passphrase", path, &t, "true", error) < 0);
