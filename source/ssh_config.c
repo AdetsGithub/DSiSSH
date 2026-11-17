@@ -39,7 +39,7 @@ static int tokens(char *s, char **a, int max) {
             else if (c == '#') {
                 r--;
                 break;
-            } else if (isspace((unsigned char)c))
+            } else if (isspace((unsigned char)c) || (c == '=' && n == 1))
                 break;
             else
                 *w++ = c;
@@ -237,6 +237,7 @@ static int endpoint(const char *path, const char *dir, const char *user, const c
         goto out;
     if (!(flags & 4))
         e->profile.port = 22;
+    e->explicit_identities = e->identity_count;
     if (!e->identities_only) {
         char list[SSH_KEY_MAX];
         if (snprintf(list, sizeof list, "%s/identities.list", dir) >= (int)sizeof list)

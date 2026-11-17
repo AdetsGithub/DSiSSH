@@ -8,7 +8,7 @@ typedef struct {
     SshProfile profile;
     char alias[SSH_HOST_MAX], jump[SSH_HOST_MAX];
     char identities[SSH_IDENTITIES][SSH_KEY_MAX];
-    int identity_count, identities_only;
+    int identity_count, identities_only, explicit_identities;
 } SshEndpoint;
 typedef struct {
     SshEndpoint endpoint[SSH_ROUTE_HOPS];

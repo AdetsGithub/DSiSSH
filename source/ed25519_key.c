@@ -89,7 +89,7 @@ int ed25519_key_load(const char *path, Ed25519Key *key, char *error, size_t size
     uint32_t check1, check2;
     if (u32(&p, &check1) || u32(&p, &check2) || check1 != check2 || str(&p, &type) ||
         !eq(type, "ssh-ed25519") || str(&p, &public_key) || public_key.n != 32 ||
-        str(&p, &private_key) || private_key.n != 64 || str(&p, &comment) || !p.n || p.n > 8)
+        str(&p, &private_key) || private_key.n != 64 || str(&p, &comment) || p.n > 8 || priv.n % 8)
         goto out;
     for (size_t i = 0; i < p.n; i++)
         if (p.p[i] != i + 1)

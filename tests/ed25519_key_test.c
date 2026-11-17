@@ -10,6 +10,8 @@ int main(void) {
     assert(!crypto_ed25519_check(sig,key.public_blob+19,(const unsigned char*)"test",4));
     assert(crypto_ed25519_check(sig,key.public_blob+19,(const unsigned char*)"fail",4));
     ed25519_key_wipe(&key);
+    assert(!ed25519_key_load("local/test-client-ed25519-zero-pad",&key,error,sizeof error));
+    ed25519_key_wipe(&key);
     unsigned char zero[sizeof key]={0};assert(!memcmp(&key,zero,sizeof key));
     assert(ed25519_key_load("local/nonexistent-ed-key",&key,error,sizeof error)<0);
     assert(ed25519_key_load("local/test-client-key",&key,error,sizeof error)==1);
