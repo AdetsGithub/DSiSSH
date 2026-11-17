@@ -82,12 +82,13 @@ def apply(plan, app_data):
                 lines.append(line)
         write_verified(trust, b'\n'.join(lines)+b'\n')
     removed = 0
-    for name in ['profiles.tsv', 'profiles.tsv.bak', 'profiles.tsv.tmp']:
+    profile_names = ['profiles.tsv', 'profiles.tsv.bak', 'profiles.tsv.tmp']
+    snapshots = {name: (app_data/name).read_text() for name in profile_names
+                 if (app_data/name).exists()}
+    for name, previous in snapshots.items():
         path = app_data/name
-        if not path.exists():
-            continue
         kept = []
-        for line in path.read_text().splitlines(keepends=True):
+        for line in previous.splitlines(keepends=True):
             fields = line.rstrip('\r\n').split('\t')
             if len(fields) >= 3 and fields[0] in plan['local_hosts'] and fields[2] == plan['user']:
                 removed += 1
@@ -95,7 +96,7 @@ def apply(plan, app_data):
                 kept.append(line)
         # Write backups as well so storage recovery cannot resurrect the profile.
         if name.endswith('.tmp'):
-            path.unlink()
+            path.unlink(missing_ok=True)
         else:
             write_verified(path, ''.join(kept).encode())
     return {'identity_count': len(plan['keys']), 'laptop_profiles_removed': removed,
