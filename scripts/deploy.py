@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Deploy only DSiSSH files to the identified, previously backed-up console card."""
+import argparse
 import datetime
+import import_ssh
 import hashlib
 import json
 import os
@@ -19,6 +21,10 @@ def sha(path):
     return hashlib.file_digest(path.open('rb'), 'sha256').hexdigest()
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--import-ssh', type=Path, help='Import validated user identities/config and remove this laptop profile')
+    args = parser.parse_args()
+    ssh_plan = import_ssh.preflight(args.import_ssh) if args.import_ssh else None
     binary = ROOT / 'dist/DSiSSH.nds'
     expected = (ROOT / 'dist/SHA256SUMS').read_text().split()[0]
     if sha(binary) != expected:
@@ -74,6 +80,7 @@ def main():
             shutil.copyfile(source, destination)
             if sha(source) != sha(destination):
                 raise SystemExit(f'Licence read-back checksum mismatch: {source.name}')
+    ssh_report = import_ssh.apply(ssh_plan, app_data) if ssh_plan else None
     os.sync()
     actual = sha(target)
     if actual != expected:
@@ -81,6 +88,8 @@ def main():
     report = {'uuid': UUID, 'device': str(disk), 'bytes': binary.stat().st_size,
               'sha256': actual, 'git_commit': run('git', '-C', str(ROOT), 'rev-parse', 'HEAD'),
               'deployed_at': stamp, 'read_back_verified': True, 'hardware_tested': False}
+    if ssh_report:
+        report['ssh_import'] = ssh_report
     (record / 'deployment.json').write_text(json.dumps(report, indent=2) + '\n')
     subprocess.run(['udisksctl', 'unmount', '-b', str(part), '--no-user-interaction'], check=True)
     print(f'Verified and unmounted {part}. SD card is ready to remove.')
