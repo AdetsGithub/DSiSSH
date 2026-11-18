@@ -12,6 +12,7 @@ cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,un
 build/native/profiles-test
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/startup_log.c tests/startup_log_test.c -o build/native/startup-log-test
 build/native/startup-log-test
+python3 tests/import_ssh_test.py
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/ssh_config.c source/profiles.c source/storage.c tests/ssh_config_test.c -o build/native/config-test
 build/native/config-test
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude -I.cache/mbedtls/include source/ssh_config.c source/profiles.c source/storage.c source/ed25519_key.c source/monocypher.c source/monocypher-ed25519.c tests/ssh_import_audit.c build/native/mbedtls/library/libmbedcrypto.a -o build/native/ssh-import-audit

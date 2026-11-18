@@ -1,4 +1,5 @@
 #include "ssh_client.h"
+#include "ssh_config.h"
 #include "startup_log.h"
 #include "terminal.h"
 #include <dswifi9.h>
@@ -25,6 +26,9 @@ static uint32_t input_frames, button_events, touch_events;
 static int typed;
 static const char *data_dir = "sd:/DSiSSH";
 static char hosts_path[96], profiles_path[96];
+static char config_path[96], ssh_dir[96], config_user[SSH_USER_MAX];
+static char config_aliases[SSH_CONFIG_HOSTS][SSH_HOST_MAX];
+static int config_count;
 /* ARM9 timers 0+1 are dedicated to a monotonic clock. They do not generate
  * IRQs and do not depend on a loader/driver preserving our VBlank handler.
  * Timer 2 belongs to libnds; DSWiFi reserves timer 3. */
@@ -252,28 +256,35 @@ static void acknowledge(const char *msg) {
 static int choose_profile(SshProfile *list, int count) {
     /* A first-time user has nothing to select. Open the host field while the
      * on-screen keyboard is visible rather than silently discarding typing. */
-    if (!count)
+    if (!count && !config_count)
         return 0;
     int sel = 0;
     for (;;) {
         term_init(&terminal);
         text("DSiSSH - choose host\r\n\r\n");
-        for (int i = 0; i < count; i++) {
+        int total = count + config_count;
+        /* Scroll a long host list while keeping controls visible. */
+        int first = sel >= 15 ? sel - 14 : 0;
+        for (int i = first; i < total && i < first + 16; i++) {
             char line[200];
-            snprintf(line, sizeof line, "%c %.10s@%.17s\r\n", sel == i ? '>' : ' ', list[i].user,
-                     list[i].host);
+            if (i < count)
+                snprintf(line, sizeof line, "%c %.10s@%.17s\r\n", sel == i ? '>' : ' ',
+                         list[i].user, list[i].host);
+            else
+                snprintf(line, sizeof line, "%c %.28s\r\n", sel == i ? '>' : ' ',
+                         config_aliases[i - count]);
             text(line);
         }
-        text(sel == count ? "> New connection\r\n" : "  New connection\r\n");
+        text(sel == total ? "> New connection\r\n" : "  New connection\r\n");
         text("\r\nTouch arrows: select\r\nTouch Enter: open/edit\r\n");
         draw();
         status(NULL, "Up/Down: select\nA or touch Enter: open/edit\nSTART: quit");
         if (tick(NULL) < 0)
             return -1;
         if ((keys & KEY_UP) || typed == DVK_UP)
-            sel = (sel + count) % (count + 1);
+            sel = (sel + total) % (total + 1);
         if ((keys & KEY_DOWN) || typed == DVK_DOWN)
-            sel = (sel + 1) % (count + 1);
+            sel = (sel + 1) % (total + 1);
         if ((pressed & KEY_A) || typed == '\n' || typed == '\r')
             return sel;
     }
@@ -352,7 +363,7 @@ static int sd_worker(void *unused) {
     return 0;
 }
 static int open_sd(void) {
-    screen("DSiSSH startup-7\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    screen("DSiSSH startup-8\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
@@ -884,8 +895,108 @@ static void network_scheduling_preview(void) {
 }
 #endif
 
+static int choose_identity(SshEndpoint *endpoint, const char *suggested) {
+    if (endpoint->explicit_identities || !endpoint->identity_count)
+        return 1;
+    int selected = 0;
+    for (int i = 0; i < endpoint->identity_count; i++) {
+        const char *base = strrchr(endpoint->identities[i], '/');
+        base = base ? base + 1 : endpoint->identities[i];
+        if (!strcasecmp(base, endpoint->alias)) {
+            selected = i;
+            break;
+        }
+        if (suggested && !strcmp(suggested, endpoint->identities[i]))
+            selected = i;
+    }
+    for (;;) {
+        term_init(&terminal);
+        text("Choose SSH identity for\r\n");
+        text(endpoint->alias);
+        text("\r\nNo IdentityFile in this rule.\r\n\r\n");
+        for (int i = 0; i < endpoint->identity_count; i++) {
+            const char *base = strrchr(endpoint->identities[i], '/');
+            char line[80];
+            snprintf(line, sizeof line, "%c %.28s\r\n", selected == i ? '>' : ' ',
+                     base ? base + 1 : endpoint->identities[i]);
+            text(line);
+        }
+        draw();
+        status(NULL, "Up/Down: choose identity\nA or touch Enter: use key\nSTART: cancel");
+        if (tick(NULL) < 0)
+            return 0;
+        if ((keys & KEY_UP) || typed == DVK_UP)
+            selected = (selected + endpoint->identity_count - 1) % endpoint->identity_count;
+        if ((keys & KEY_DOWN) || typed == DVK_DOWN)
+            selected = (selected + 1) % endpoint->identity_count;
+        if ((pressed & KEY_A) || typed == '\n' || typed == '\r') {
+            char path[SSH_KEY_MAX];
+            strcpy(path, endpoint->identities[selected]);
+            strcpy(endpoint->identities[0], path);
+            endpoint->identity_count = 1;
+            return 1;
+        }
+    }
+}
+static void connect_config(const char *alias) {
+    SshRoute *route = calloc(1, sizeof *route);
+    if (!route) {
+        acknowledge("Out of memory.");
+        return;
+    }
+    SshHooks hooks = {tick, millis, status, trust, output, input, NULL};
+    char error[256];
+    status(NULL, "Resolving SSH config...\nChecking LAN reachability...");
+    if (ssh_config_route(config_path, ssh_dir, config_user, alias, ssh_probe_tcp, &hooks, route,
+                         error, sizeof error)) {
+        acknowledge(error);
+        free(route);
+        return;
+    }
+    if (pressed & KEY_START) {
+        free(route);
+        return;
+    }
+    for (int i = 0; i < route->count; i++) {
+        const char *suggested = i && route->endpoint[i - 1].identity_count
+                                    ? route->endpoint[i - 1].identities[0]
+                                    : NULL;
+        if (!choose_identity(&route->endpoint[i], suggested)) {
+            free(route);
+            return;
+        }
+    }
+    /* Imported identities are unencrypted. Nonempty passphrases remain
+     * supported through the manual connection form for PEM identities. */
+    queued = 0;
+    int rc = ssh_run_route(route, "", hosts_path, &hooks, NULL, error, sizeof error);
+    session_active = 0;
+    queued = 0;
+    free(route);
+    acknowledge(rc < 0 ? error : "Disconnected.\r\nA: choose another host");
+}
+
 int main(void) {
     init_ui();
+#ifdef DSISSH_CONFIG_PREVIEW
+    config_count = 9;
+    for (int i = 0; i < config_count; i++)
+        snprintf(config_aliases[i], SSH_HOST_MAX, "configured-host-%d", i + 1);
+    SshProfile unused = {0};
+    if (choose_profile(&unused, 0) < 0)
+        return 0;
+    SshEndpoint example = {.identity_count = 2};
+    strcpy(example.alias, "configured-host-1");
+    strcpy(example.identities[0], "sd:/DSiSSH/ssh/key-one");
+    strcpy(example.identities[1], "sd:/DSiSSH/ssh/key-two");
+    if (!choose_identity(&example, NULL))
+        return 0;
+    screen("Selected identity:\r\n");
+    text(example.identities[0]);
+    while (tick(NULL) >= 0) {
+    }
+    return 0;
+#endif
 #ifdef DSISSH_INPUT_PREVIEW
     status(NULL, "Connected. Input byte test");
     screen("Input byte test\r\nCtrl, then c: expect 03\r\nSELECT: expect 03\r\nHold Y, tap c: "
@@ -956,7 +1067,7 @@ int main(void) {
     wifi_start();
     return 0;
 #endif
-    screen("DSiSSH startup-7\r\nChecking launch mode...\r\n");
+    screen("DSiSSH startup-8\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
         acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
@@ -967,6 +1078,17 @@ int main(void) {
         return 1;
     snprintf(hosts_path, sizeof hosts_path, "%s/known_hosts", data_dir);
     snprintf(profiles_path, sizeof profiles_path, "%s/profiles.tsv", data_dir);
+    snprintf(ssh_dir, sizeof ssh_dir, "%s/ssh", data_dir);
+    snprintf(config_path, sizeof config_path, "%s/ssh/config", data_dir);
+    char user_path[128];
+    snprintf(user_path, sizeof user_path, "%s/default-user", ssh_dir);
+    FILE *user_file = fopen(user_path, "r");
+    if (user_file) {
+        if (fgets(config_user, sizeof config_user, user_file))
+            config_user[strcspn(config_user, "\r\n")] = 0;
+        fclose(user_file);
+    }
+    config_count = ssh_config_hosts(config_path, config_aliases, SSH_CONFIG_HOSTS);
     /* Wi-Fi must initialize before Mbed TLS requests entropy from Wifi_Random. */
     if (!wifi_start()) {
         if (wifi_init_done && wifi_init_ok) {
@@ -983,6 +1105,10 @@ int main(void) {
         int selected = choose_profile(profiles, count);
         if (selected < 0)
             break;
+        if (selected >= count && selected < count + config_count) {
+            connect_config(config_aliases[selected - count]);
+            continue;
+        }
         SshProfile profile = {.port = 22};
         if (selected < count)
             profile = profiles[selected];
