@@ -1,6 +1,7 @@
 #include "ssh_client.h"
 #include "ed25519_key.h"
 #include "monocypher-ed25519.h"
+#include "monocypher.h"
 #include "ssh_config.h"
 #include "storage.h"
 #include <arpa/inet.h>
@@ -31,6 +32,8 @@ typedef struct {
     uint32_t deadline;
     char *error;
     size_t size;
+    const SshEndpoint *endpoint;
+    int credential_cancelled;
 } Client;
 static LIBSSH2_SEND_FUNC(tunnel_send) {
     (void)socket;
@@ -79,6 +82,100 @@ static int wait_io(Client *c) {
     if ((int32_t)(c->h->milliseconds(c->h->context) - c->deadline) >= 0)
         return fail(c, "Connection phase timed out");
     return 0;
+}
+static const char *auth_host(Client *c) {
+    return c->endpoint->alias[0] ? c->endpoint->alias : c->endpoint->profile.host;
+}
+static int ask_credential(Client *c, const char *question, int echo, char *response, size_t size) {
+    if (!c->h->credential ||
+        !c->h->credential(c->h->context, auth_host(c), c->endpoint->profile.user, question, echo,
+                          response, size)) {
+        c->credential_cancelled = 1;
+        return fail(c, "Authentication cancelled");
+    }
+    /* Time spent entering a credential is not network waiting time. */
+    phase(c, "Authenticating password...");
+    return 0;
+}
+static LIBSSH2_USERAUTH_KBDINT_RESPONSE_FUNC(keyboard_auth) {
+    (void)name;
+    (void)name_len;
+    (void)instruction;
+    (void)instruction_len;
+    Client *c = *abstract;
+    if (num_prompts < 0 || num_prompts > 8) {
+        c->credential_cancelled = 1;
+        return;
+    }
+    for (int i = 0; i < num_prompts; i++) {
+        char question[192], response[256] = {0};
+        snprintf(question, sizeof question, "%.*s",
+                 (int)(prompts[i].length > 180 ? 180 : prompts[i].length), prompts[i].text);
+        if (c->credential_cancelled ||
+            ask_credential(c, question, prompts[i].echo, response, sizeof response)) {
+            crypto_wipe(response, sizeof response);
+            continue;
+        }
+        responses[i].length = (unsigned int)strlen(response);
+        responses[i].text = malloc(responses[i].length + 1);
+        if (responses[i].text)
+            memcpy(responses[i].text, response, responses[i].length + 1);
+        else
+            c->credential_cancelled = 1;
+        crypto_wipe(response, sizeof response);
+    }
+}
+static int password_fallback(Client *c) {
+    const SshProfile *p = &c->endpoint->profile;
+    if (!c->h->credential)
+        return ssh_fail(c, "No configured identity accepted");
+    phase(c, "Checking password authentication...");
+    char *methods;
+    while (!(methods = libssh2_userauth_list(c->s, p->user, (unsigned)strlen(p->user)))) {
+        if (libssh2_userauth_authenticated(c->s))
+            return 0;
+        if (libssh2_session_last_errno(c->s) != LIBSSH2_ERROR_EAGAIN)
+            return ssh_fail(c, "Authentication methods");
+        if (wait_io(c) < 0)
+            return -1;
+    }
+    int password_allowed = strstr(methods, "password") != NULL;
+    int keyboard_allowed = strstr(methods, "keyboard-interactive") != NULL;
+    if (!password_allowed && !keyboard_allowed)
+        return fail(c, "Server offers no password authentication");
+    for (int attempt = 0; attempt < 3; attempt++) {
+        int rc;
+        if (password_allowed) {
+            char response[256] = {0};
+            const char *question = attempt ? "Password rejected. Try again:" : "Password:";
+            if (ask_credential(c, question, 0, response, sizeof response) < 0) {
+                crypto_wipe(response, sizeof response);
+                return -1;
+            }
+            do {
+                rc = libssh2_userauth_password(c->s, p->user, response);
+                if (rc == LIBSSH2_ERROR_EAGAIN && wait_io(c) < 0) {
+                    crypto_wipe(response, sizeof response);
+                    return -1;
+                }
+            } while (rc == LIBSSH2_ERROR_EAGAIN);
+            crypto_wipe(response, sizeof response);
+        } else {
+            phase(c, "Authenticating password challenge...");
+            do {
+                rc = libssh2_userauth_keyboard_interactive(c->s, p->user, keyboard_auth);
+                if (c->credential_cancelled)
+                    return fail(c, "Authentication cancelled");
+                if (rc == LIBSSH2_ERROR_EAGAIN && wait_io(c) < 0)
+                    return -1;
+            } while (rc == LIBSSH2_ERROR_EAGAIN);
+        }
+        if (!rc)
+            return 0;
+        if (rc != LIBSSH2_ERROR_AUTHENTICATION_FAILED && rc != LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED)
+            return ssh_fail(c, "Password authentication");
+    }
+    return fail(c, "Password rejected after 3 attempts");
 }
 static int nonblock(int fd) {
 #ifdef __NDS__
@@ -312,6 +409,7 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
     initialized = 1;
     for (int hop = 0; hop < route->count; hop++) {
         c = &clients[hop];
+        c->endpoint = &route->endpoint[hop];
         p = &route->endpoint[hop].profile;
         if (hop) {
             Client *parent = &clients[hop - 1];
@@ -387,7 +485,7 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                             goto cleanup;
                     } while (rc == LIBSSH2_ERROR_EAGAIN);
                 } else {
-                    if (count == 1) {
+                    if (count == 1 && !h->credential) {
                         fail(c, key_error);
                         goto cleanup;
                     }
@@ -405,9 +503,12 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                 }
             }
             if (!authenticated) {
-                ssh_fail(c, "No configured identity accepted");
-                goto cleanup;
+                if (password_fallback(c) < 0)
+                    goto cleanup;
             }
+        } else if (!password[0] && h->credential) {
+            if (password_fallback(c) < 0)
+                goto cleanup;
         } else {
             RETRY(libssh2_userauth_password(c->s, p->user, password), "Authenticating password...");
         }

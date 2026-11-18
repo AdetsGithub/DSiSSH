@@ -19,6 +19,10 @@ typedef struct {
     /* input returns queued bytes, 0 for none, -1 to disconnect. */
     int (*input)(void *, char *, size_t);
     void *context;
+    /* Optional per-host authentication prompt. Return 1 for a response, 0 to
+     * cancel. Passwords stay in memory and are never shared between hops. */
+    int (*credential)(void *, const char *host, const char *user, const char *question, int echo,
+                      char *response, size_t size);
 } SshHooks;
 /* password is either a login password or private-key passphrase. */
 int ssh_run(const SshProfile *, const char *password, const char *known_hosts, const SshHooks *,

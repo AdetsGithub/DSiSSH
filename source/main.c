@@ -938,13 +938,21 @@ static int choose_identity(SshEndpoint *endpoint, const char *suggested) {
         }
     }
 }
+static int credential_prompt(void *ctx, const char *host, const char *user, const char *question,
+                             int echo, char *response, size_t size) {
+    (void)ctx;
+    char label[384];
+    snprintf(label, sizeof label, "Authentication for\r\n%s@%s\r\n\r\n%s", user, host, question);
+    response[0] = 0;
+    return prompt(label, response, size, !echo);
+}
 static void connect_config(const char *alias) {
     SshRoute *route = calloc(1, sizeof *route);
     if (!route) {
         acknowledge("Out of memory.");
         return;
     }
-    SshHooks hooks = {tick, millis, status, trust, output, input, NULL};
+    SshHooks hooks = {tick, millis, status, trust, output, input, NULL, credential_prompt};
     char error[256];
     status(NULL, "Resolving SSH config...\nChecking LAN reachability...");
     if (ssh_config_route(config_path, ssh_dir, config_user, alias, ssh_probe_tcp, &hooks, route,
@@ -1154,7 +1162,7 @@ int main(void) {
         if (profiles_save(profiles_path, profiles, count))
             acknowledge("Could not save connection profile.\r\nLogin can still continue.");
         queued = 0;
-        SshHooks hooks = {tick, millis, status, trust, output, input, NULL};
+        SshHooks hooks = {tick, millis, status, trust, output, input, NULL, credential_prompt};
         char error[256];
         /* Trust dialog runs before terminal input becomes active. */
         int result = ssh_run(&profile, secret, hosts_path, &hooks, NULL, error, sizeof error);
