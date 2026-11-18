@@ -18,6 +18,8 @@ build/native/config-test
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude -I.cache/mbedtls/include source/ssh_config.c source/profiles.c source/storage.c source/ed25519_key.c source/monocypher.c source/monocypher-ed25519.c tests/ssh_import_audit.c build/native/mbedtls/library/libmbedcrypto.a -o build/native/ssh-import-audit
 id dsisshtest >/dev/null 2>&1 || useradd -m -s /bin/sh dsisshtest
 printf 'dsisshtest:dsissh-test-only\n' | chpasswd
+id dsisshdest >/dev/null 2>&1 || useradd -m -s /bin/sh dsisshdest
+printf 'dsisshdest:destination-test-only\n' | chpasswd
 for name in test-server-key test-bad-server test-client-key; do
  [ -f "local/$name" ] || ssh-keygen -q -t ecdsa -b 256 -m PEM -N '' -f "local/$name"
 done
@@ -40,14 +42,22 @@ PasswordAuthentication yes
 KbdInteractiveAuthentication no
 PermitRootLogin no
 UsePAM no
-AllowUsers dsisshtest
+AllowUsers dsisshtest dsisshdest
 LogLevel DEBUG3
 CONFIG
 /usr/sbin/sshd -f /work/local/sshd-test.conf -E /work/local/sshd-test.log
+# Isolated keyboard-interactive-only server. PAM files exist only in this
+# disposable container; the host laptop's sshd/PAM configuration is untouched.
+printf 'auth required pam_unix.so\naccount required pam_unix.so\nsession required pam_permit.so\n' > /etc/pam.d/sshd
+sed -e 's/Port 2222/Port 2225/' -e 's@sshd.pid@sshd-kbd.pid@' \
+    -e 's/PasswordAuthentication yes/PasswordAuthentication no/' \
+    -e 's/KbdInteractiveAuthentication no/KbdInteractiveAuthentication yes/' \
+    -e 's/UsePAM no/UsePAM yes/' local/sshd-test.conf > local/sshd-kbd.conf
+/usr/sbin/sshd -f /work/local/sshd-kbd.conf -E /work/local/sshd-kbd.log
 rm -f local/idle-ready
 python3 tests/idle_server.py &
 idle_pid=$!
-trap 'kill "$idle_pid" "$(cat local/sshd.pid)" 2>/dev/null || true' EXIT
+trap 'kill "$idle_pid" "$(cat local/sshd.pid)" "$(cat local/sshd-kbd.pid)" 2>/dev/null || true' EXIT
 for attempt in $(seq 1 100); do [ ! -f local/idle-ready ] || break; sleep 0.01; done
 [ -f local/idle-ready ]
 cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude -Ithird_party/libssh2/include -I.cache/mbedtls/include source/ssh_client.c source/ssh_config.c source/ed25519_key.c source/monocypher.c source/monocypher-ed25519.c source/profiles.c source/storage.c tests/fat_rename.c -Wl,--wrap=rename tests/integration.c build/native/libssh2/src/libssh2.a build/native/mbedtls/library/libmbedcrypto.a -o build/native/integration-test

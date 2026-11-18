@@ -13,6 +13,7 @@ typedef struct {
     size_t used;
     const char *send;
     int interrupt_test;
+    int credential_mode, credential_calls;
 } Test;
 static uint32_t ms(void *ctx) {
     Test *t = ctx;
@@ -72,10 +73,24 @@ static int input(void *ctx, char *s, size_t n) {
     t->input_sent = 1;
     return (int)len;
 }
+static int credential(void *ctx, const char *host, const char *user, const char *question, int echo,
+                      char *response, size_t size) {
+    Test *t = ctx;
+    assert(host[0] && user[0] && question[0] && !echo);
+    t->credential_calls++;
+    if (t->credential_mode == 3)
+        return 0;
+    const char *password = t->credential_mode == 2       ? "wrong-password"
+                           : !strcmp(user, "dsisshdest") ? "destination-test-only"
+                                                         : "dsissh-test-only";
+    snprintf(response, size, "%s", password);
+    return 1;
+}
 static int run(SshProfile *p, const char *secret, const char *path, Test *t, const char *cmd,
                char *error) {
     t->start = ms(NULL);
-    SshHooks h = {tick, ms, status, trust, output, input, t};
+    SshHooks h = {tick,   ms,    status, trust,
+                  output, input, t,      t->credential_mode ? credential : NULL};
     return ssh_run(p, secret, path, &h, cmd, error, 256);
 }
 int main(void) {
@@ -142,12 +157,52 @@ int main(void) {
     strcpy(route->endpoint[1].identities[1], "local/test-client-ed25519");
     t = (Test){0};
     t.start = ms(NULL);
-    SshHooks jump_hooks = {tick, ms, status, trust, output, input, &t};
+    SshHooks jump_hooks = {tick, ms, status, trust, output, input, &t, credential};
     rc = ssh_run_route(route, "", path, &jump_hooks, "printf PROXYJUMP_OK", error, sizeof error);
     if (rc)
         fprintf(stderr, "ProxyJump failed: %s\n", error);
     assert(!rc && strstr(t.out, "PROXYJUMP_OK"));
+    /* Rejected gateway key falls back to its password; target keeps key auth. */
+    strcpy(route->endpoint[0].profile.key, "local/test-bad-server");
+    t = (Test){.credential_mode = 1};
+    t.start = ms(NULL);
+    rc = ssh_run_route(route, "", path, &jump_hooks, "printf GATEWAY_PASSWORD_OK", error,
+                       sizeof error);
+    if (rc)
+        fprintf(stderr, "Gateway password fallback failed: %s\n", error);
+    assert(!rc && t.credential_calls == 1 && strstr(t.out, "GATEWAY_PASSWORD_OK"));
+    /* Each hop independently asks for credentials, using different users/passwords. */
+    route->endpoint[1].identity_count = 0;
+    strcpy(route->endpoint[1].profile.key, "local/test-bad-server");
+    strcpy(route->endpoint[1].profile.user, "dsisshdest");
+    t = (Test){.credential_mode = 1};
+    t.start = ms(NULL);
+    rc =
+        ssh_run_route(route, "", path, &jump_hooks, "printf TWO_PASSWORDS_OK", error, sizeof error);
+    if (rc)
+        fprintf(stderr, "Separate hop passwords failed: %s\n", error);
+    assert(!rc && t.credential_calls == 2 && strstr(t.out, "TWO_PASSWORDS_OK"));
     free(route);
+    strcpy(p.key, "local/test-bad-server");
+    t = (Test){.credential_mode = 1};
+    rc = run(&p, "", path, &t, "printf DIRECT_FALLBACK_OK", error);
+    assert(!rc && t.credential_calls == 1 && strstr(t.out, "DIRECT_FALLBACK_OK"));
+    t = (Test){.credential_mode = 2};
+    assert(run(&p, "", path, &t, "true", error) < 0 && t.credential_calls == 3 &&
+           strstr(error, "Password rejected"));
+    t = (Test){.credential_mode = 3};
+    assert(run(&p, "", path, &t, "true", error) < 0 && t.credential_calls == 1 &&
+           strstr(error, "cancelled"));
+    p.port = 2225;
+    t = (Test){.credential_mode = 1, .accept = 1};
+    rc = run(&p, "", path, &t, "printf KEYBOARD_PASSWORD_OK", error);
+    if (rc)
+        fprintf(stderr, "Keyboard-interactive fallback failed: %s\n", error);
+    assert(!rc && t.credential_calls == 1 && strstr(t.out, "KEYBOARD_PASSWORD_OK"));
+    t = (Test){.credential_mode = 3};
+    assert(run(&p, "", path, &t, "true", error) < 0 && t.credential_calls == 1 &&
+           strstr(error, "cancelled"));
+    p.port = 2222;
     strcpy(p.key, "local/test-client-rsa");
     t = (Test){0};
     assert(run(&p, "wrong-passphrase", path, &t, "true", error) < 0);
@@ -171,9 +226,10 @@ int main(void) {
     assert(f);
     fprintf(f, "[127.0.0.1]:2222 %s", pub);
     fclose(f);
-    t = (Test){.accept = 1};
+    t = (Test){.accept = 1, .credential_mode = 1};
     assert(run(&p, "", path, &t, "true", error) < 0);
-    assert(t.auth == 0 && t.asked == 0 && strstr(error, "HOST KEY CHANGED"));
+    assert(t.auth == 0 && t.asked == 0 && t.credential_calls == 0 &&
+           strstr(error, "HOST KEY CHANGED"));
     p.port = 2223;
     t = (Test){0};
     assert(run(&p, "", path, &t, "true", error) < 0);
