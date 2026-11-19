@@ -93,3 +93,11 @@ The original config's active aliases were checked for both LAN/fallback outcomes
 The laptop profile has been removed; the laptop's sshd was not changed.
 Imported files and the app were read-back verified. Remote aliases need a
 physical connection test. Continue launching directly from Unlaunch.
+
+Startup-9 authentication fix:
+If a configured key is rejected, the client asks for the host's password.
+Keyboard-interactive password challenges are supported. Check the user@host
+shown above the password field. A jump gateway and its destination authenticate
+separately; a gateway password is never automatically sent to a destination.
+Passwords are masked and not saved. START cancels; Enter submits.
+There are up to three password attempts. Keys/config are unchanged by this update.

@@ -363,7 +363,7 @@ static int sd_worker(void *unused) {
     return 0;
 }
 static int open_sd(void) {
-    screen("DSiSSH startup-8\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    screen("DSiSSH startup-9\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
@@ -986,6 +986,24 @@ static void connect_config(const char *alias) {
 
 int main(void) {
     init_ui();
+#ifdef DSISSH_AUTH_PREVIEW
+    char preview_secret[256] = {0};
+    if (!credential_prompt(NULL, "gateway.example", "gateway-user", "Password:", 0, preview_secret,
+                           sizeof preview_secret))
+        return 0;
+    volatile char *wipe = preview_secret;
+    for (size_t i = 0; i < sizeof preview_secret; i++)
+        wipe[i] = 0;
+    if (!credential_prompt(NULL, "target.example", "target-user", "Password:", 0, preview_secret,
+                           sizeof preview_secret))
+        return 0;
+    for (size_t i = 0; i < sizeof preview_secret; i++)
+        wipe[i] = 0;
+    screen("Authentication prompt test done.\r\nSecrets cleared from app buffer.\r\n");
+    while (tick(NULL) >= 0) {
+    }
+    return 0;
+#endif
 #ifdef DSISSH_CONFIG_PREVIEW
     config_count = 9;
     for (int i = 0; i < config_count; i++)
@@ -1075,7 +1093,7 @@ int main(void) {
     wifi_start();
     return 0;
 #endif
-    screen("DSiSSH startup-8\r\nChecking launch mode...\r\n");
+    screen("DSiSSH startup-9\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
         acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "

@@ -8,6 +8,7 @@ ln -sfn ../../include .cache/ui-preview/include
 ln -sfn ../../../build/deps .cache/ui-preview/build/deps
 cd .cache/ui-preview
 case "${1:-terminal}" in
+    auth) preview_define=-DDSISSH_AUTH_PREVIEW ;;
     config) preview_define=-DDSISSH_CONFIG_PREVIEW ;;
     input) preview_define=-DDSISSH_INPUT_PREVIEW ;;
     form) preview_define=-DDSISSH_FORM_PREVIEW ;;
@@ -17,6 +18,6 @@ case "${1:-terminal}" in
     dldi) preview_define=-DDSISSH_DLDI_PREVIEW ;;
     connect) preview_define=-DDSISSH_CONNECT_PREVIEW ;;
     net) preview_define=-DDSISSH_NET_PREVIEW ;;
-    *) echo "Usage: scripts/preview.sh [terminal|wifi|sd|dldi|net|connect|form|input|config]" >&2; exit 1 ;;
+    *) echo "Usage: scripts/preview.sh [terminal|wifi|sd|dldi|net|connect|form|input|config|auth]" >&2; exit 1 ;;
 esac
 CFLAGS="$preview_define" make -B -f ../../Makefile -j4
