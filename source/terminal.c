@@ -56,6 +56,15 @@ static int palette(int n) { /* Collapse xterm's palette to the DS 16 colours. */
     return (r >= 3 ? 1 : 0) | (g >= 3 ? 2 : 0) | (b >= 3 ? 4 : 0) | ((r + g + b) >= 12 ? 8 : 0);
 }
 static void csi(Terminal *t, char cmd) {
+    /* Prefixes and intermediate bytes are part of the command identity.
+     * In particular CSI ? u, > n u and < u are keyboard-protocol controls,
+     * not the unprefixed CSI u cursor restore. Ignore unsupported controls
+     * without changing cursor/buffers or advertising keyboard extensions. */
+    if (t->intermediate)
+        return;
+    if (t->priv &&
+        !(t->priv == '?' && (cmd == 'h' || cmd == 'l' || cmd == 'J' || cmd == 'K' || cmd == 'n')))
+        return;
     int n = p(t, 0, 1), x = t->x, y = t->y;
     switch (cmd) {
     case 'A':
@@ -67,7 +76,7 @@ static void csi(Terminal *t, char cmd) {
         break;
     case 'C':
     case 'a':
-        t->x = clamp(x - n, 0, TERM_COLS - 1);
+        t->x = clamp(x + n, 0, TERM_COLS - 1);
         break;
     case 'D':
         t->x = clamp(x - n, 0, TERM_COLS - 1);
@@ -224,7 +233,7 @@ static void csi(Terminal *t, char cmd) {
         break;
     case 'h':
     case 'l':
-        if (t->priv)
+        if (t->priv == '?')
             for (int i = 0; i < t->argc; i++) {
                 n = t->params[i];
                 int on = cmd == 'h';
@@ -312,6 +321,7 @@ void term_feed(Terminal *t, const char *s, size_t len) {
                 t->state = 2;
                 t->argc = 1;
                 t->priv = 0;
+                t->intermediate = 0;
                 memset(t->params, 0, sizeof t->params);
             } else if (c == ']' || c == 'P' || c == '^' || c == '_') {
                 t->state = 3;
@@ -340,8 +350,10 @@ void term_feed(Terminal *t, const char *s, size_t len) {
             continue;
         }
         if (t->state == 2) {
-            if (c == '?')
-                t->priv = 1;
+            if (c >= 0x3c && c <= 0x3f)
+                t->priv = c;
+            else if (c >= 0x20 && c <= 0x2f)
+                t->intermediate = 1;
             else if (c >= '0' && c <= '9') {
                 int *j = &t->params[t->argc - 1];
                 *j = clamp(*j * 10 + c - '0', 0, 9999);

@@ -47,6 +47,45 @@ int main(void) {
     assert(t.screen[0][0].ch == '-' && t.screen[0][1].ch == '|' && t.screen[0][2].ch == 'q');
     feed("\033[6n");
     assert(t.reply_len && strstr(t.reply, "1;4R"));
+    term_init(&t);
+    feed("\033[5;6H\033[s\033[21;12H");
+    /* Keyboard queries/push/pop must never trigger the CSI u cursor restore.
+     * Feed fragmented packets as an SSH connection commonly delivers them. */
+    feed("\033[?");
+    feed("u");
+    feed("\033[>1;");
+    feed("2u");
+    feed("\033[<");
+    feed("u");
+    feed("\033[=1u\033[1$u");
+    assert(t.x == 11 && t.y == 20 && t.sx == 5 && t.sy == 4);
+    feed("\033[u");
+    assert(t.x == 5 && t.y == 4);
+    feed("\033[4C");
+    assert(t.x == 9);
+    feed("\033[2a");
+    assert(t.x == 11);
+    feed("\033[999C");
+    assert(t.x == 31);
+    feed("\033[3D");
+    assert(t.x == 28);
+    /* A protocol pop on exit must leave the shell at the program's intended
+     * output position so erase-to-end removes all the old application rows. */
+    term_init(&t);
+    feed("\033[14;1HOLD APPLICATION CONTENT\033[22;1HAPP FOOTER");
+    feed("\033[12;1H\033[<u\033[Jremote$ ");
+    assert(t.y == 11 && t.x == 8);
+    assert(t.screen[11][0].ch == 'r');
+    for (int row = 12; row < TERM_ROWS; row++)
+        for (int col = 0; col < TERM_COLS; col++)
+            assert(t.screen[row][col].ch == ' ');
+    /* Alternate-buffer enter/exit still restores the original shell cells
+     * when keyboard controls are interleaved with the transition. */
+    term_init(&t);
+    feed("shell$ \033[?1049h\033[>1u");
+    feed("\033[20;1HFULL SCREEN APP\033[<u\033[?1049l");
+    assert(!t.alt && t.y == 0 && t.x == 7);
+    assert(t.screen[0][0].ch == 's' && t.screen[19][0].ch == ' ');
     uint32_t random = 1234567;
     for (int i = 0; i < 100000; i++) {
         random = random * 1664525u + 1013904223u;

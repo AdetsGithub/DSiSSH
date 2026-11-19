@@ -13,7 +13,7 @@ typedef struct {
     Cell history[TERM_HISTORY][TERM_COLS];
     int x, y, sx, sy, top, bottom, fg, bg, bold, inverse, wrap, pending_wrap;
     int alt, cursor, app_cursor, history_count, history_next, view;
-    int state, params[16], argc, priv, utf_left, utf_code, osc_escape;
+    int state, params[16], argc, priv, intermediate, utf_left, utf_code, osc_escape;
     int main_x, main_y, dirty;
     int g0, g1, charset, designate, origin;
     char reply[64];
