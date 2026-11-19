@@ -363,7 +363,7 @@ static int sd_worker(void *unused) {
     return 0;
 }
 static int open_sd(void) {
-    screen("DSiSSH startup-9\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    screen("DSiSSH startup-10\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
@@ -986,6 +986,26 @@ static void connect_config(const char *alias) {
 
 int main(void) {
     init_ui();
+#ifdef DSISSH_RESTORE_PREVIEW
+    screen("Terminal exit regression\r\n");
+    for (int row = 9; row < 23; row++) {
+        char line[80];
+        snprintf(line, sizeof line, "\033[%d;1Happlication output row %d", row + 1, row + 1);
+        text(line);
+    }
+    text("\033[?25l");
+    status(NULL, "Simulated application output\nReturning to shell in 3s...");
+    uint32_t replay_start = millis(NULL);
+    while (millis(NULL) - replay_start < 3000)
+        tick(NULL);
+    /* Clean up below the application's last output, then pop keyboard mode.
+     * A parser confusing that pop with cursor restore resumes at row 1. */
+    text("\033[18;1H\033[J\033[<u\033[?25hremote$ ");
+    status(NULL, "Shell prompt follows output.\nNo old UI below prompt.\nSTART: exit");
+    while (tick(NULL) >= 0) {
+    }
+    return 0;
+#endif
 #ifdef DSISSH_AUTH_PREVIEW
     char preview_secret[256] = {0};
     if (!credential_prompt(NULL, "gateway.example", "gateway-user", "Password:", 0, preview_secret,
@@ -1093,7 +1113,7 @@ int main(void) {
     wifi_start();
     return 0;
 #endif
-    screen("DSiSSH startup-9\r\nChecking launch mode...\r\n");
+    screen("DSiSSH startup-10\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
         acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "

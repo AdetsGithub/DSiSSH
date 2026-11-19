@@ -69,14 +69,16 @@ int main(void) {
     assert(t.x == 31);
     feed("\033[3D");
     assert(t.x == 28);
-    /* A protocol pop on exit must leave the shell at the program's intended
-     * output position so erase-to-end removes all the old application rows. */
+    /* Cleanup erases the footer, then pops the keyboard protocol. The shell
+     * must resume below the retained output, with no old UI below its prompt. */
     term_init(&t);
     feed("\033[14;1HOLD APPLICATION CONTENT\033[22;1HAPP FOOTER");
-    feed("\033[12;1H\033[<u\033[Jremote$ ");
-    assert(t.y == 11 && t.x == 8);
-    assert(t.screen[11][0].ch == 'r');
-    for (int row = 12; row < TERM_ROWS; row++)
+    feed("\033[18;1H\033[J\033[<u"
+         "remote$ ");
+    assert(t.y == 17 && t.x == 8);
+    assert(t.screen[17][0].ch == 'r');
+    assert(t.screen[13][0].ch == 'O');
+    for (int row = 18; row < TERM_ROWS; row++)
         for (int col = 0; col < TERM_COLS; col++)
             assert(t.screen[row][col].ch == ' ');
     /* Alternate-buffer enter/exit still restores the original shell cells

@@ -101,3 +101,10 @@ shown above the password field. A jump gateway and its destination authenticate
 separately; a gateway password is never automatically sent to a destination.
 Passwords are masked and not saved. START cancels; Enter submits.
 There are up to three password attempts. Keys/config are unchanged by this update.
+
+Startup-10 display fix:
+Keyboard-protocol controls no longer restore the cursor accidentally when a
+terminal application exits. Cursor-forward movement now correctly moves right.
+The shell should resume at its intended row, keeping cleared rows below it blank.
+Native parser regressions and emulator replay are checked; retest your application
+on the DSi. Imported keys/config and password/ProxyJump behavior are preserved.
