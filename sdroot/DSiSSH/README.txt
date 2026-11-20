@@ -1,110 +1,130 @@
-DSiSSH
-======
-Launch NDS/DSiSSH.nds in TWiLight Menu++ using DSi mode.
-Configure Wi-Fi in DSi System Settings first (advanced settings for WPA2).
-Choose New connection, then enter host, port, username and optional private key path.
-Blank key path selects password authentication. Passwords are not saved.
+DSiSSH (startup-10)
+==================
 
-Controls:
-Touch keyboard: type; D-pad: arrows; R: Escape
+Launch and connect
+------------------
+Configure Wi-Fi in DSi System Settings (advanced settings for WPA2).
+Launch NDS/DSiSSH.nds from Unlaunch's file browser. This is the working method
+on the tested console. TWiLight Menu++ launch remains problematic there; if
+using it, press Y on the application and select DSi mode. DSi mode is required.
+
+At the eight-second Wi-Fi menu:
+  A: DSi/WPA2 radio (automatic default)
+  X: DS-compatible radio, for existing open/WEP networks only
+  R: touch-keyboard test
+Do not change router security to test DS-compatible mode.
+
+After Wi-Fi connects, choose a saved profile, imported alias or New connection.
+Use physical/touch Up/Down, then A or touch Enter. With no profiles or aliases,
+the host/IP field opens immediately. For a manual connection enter host, port,
+username and optional private-key path. Blank key path selects password login.
+Passwords/passphrases show asterisks and are not saved.
+
+Controls during SSH
+-------------------
+Touch keyboard: type, Enter, Backspace, Tab; sticky Ctrl/Alt
+D-pad: arrows; R: Escape
+SELECT: send Ctrl+C (03), keeping SSH connected
 Hold Y while typing: Ctrl; hold X: Alt
-L+Up/Down: scrollback; START: disconnect/cancel
-Touch Ctrl/Alt also work as sticky modifiers.
+L+Up/Down: scrollback; START: disconnect/cancel, or exit at host list
+For touch Ctrl+C, tap Ctrl, release, then tap c. Y plus touch c also works.
+The remote application decides how to handle Ctrl+C.
 
-Host identity:
-Compare the displayed SHA256 fingerprint with your server's host-key fingerprint.
-A trusts and saves a new host; B rejects. Changed keys are always rejected.
+Host identity
+-------------
+Compare the SHA-256 fingerprint with one independently obtained from the server.
+A trusts and saves a new host; B rejects. Changed keys stop login.
 On Linux, inspect the server's key with:
   ssh-keygen -lf /etc/ssh/ssh_host_ecdsa_key.pub -E sha256
-Use the corresponding host-key file if your server selects RSA or another ECDSA curve.
+Use the corresponding file if RSA or another ECDSA curve is negotiated.
+Server host keys must be ECDSA or RSA with SHA-2 signatures. Ed25519 is supported
+for client identities, not server host keys. SHA-2 key exchange/MACs and AES-CTR
+are required. Each jump host is checked before authentication.
 Resolve changed keys independently before editing DSiSSH/known_hosts.
 
-Private keys:
-Use a dedicated RSA or ECDSA key in PEM format. For example on your computer:
+Private keys and authentication
+-------------------------------
+Manual connections support RSA/ECDSA PEM keys (including encrypted RSA PEM) and
+unencrypted OpenSSH Ed25519 keys. Keep each .pub companion beside its key.
+Encrypted OpenSSH keys, security-token keys and agent forwarding are unsupported.
+For example, create a dedicated passphrase-protected key on your computer:
   ssh-keygen -t rsa -b 3072 -m PEM -f dsi_rsa
-Install dsi_rsa.pub into your server account's authorized_keys through a trusted connection.
-Copy dsi_rsa AND dsi_rsa.pub into DSiSSH on this SD, then enter sd:/DSiSSH/dsi_rsa.
-The passphrase prompt supports encrypted RSA PEM keys. Unencrypted OpenSSH Ed25519
-keys are also supported. Encrypted OpenSSH keys and security-token keys are unsupported.
+Install dsi_rsa.pub in the server account's authorized_keys through a trusted
+connection. Copy dsi_rsa AND dsi_rsa.pub into DSiSSH on this SD, then enter
+sd:/DSiSSH/dsi_rsa. Supply the passphrase when prompted.
+The SD card does not provide filesystem permissions for private keys.
 
-Files:
-profiles.tsv: up to eight saved host/port/user/key-path profiles; no passwords.
-known_hosts: accepted server public keys in OpenSSH format.
-profiles.example.tsv: examples only; it is not loaded automatically.
+Imported SSH setup
+------------------
+Select a config alias from the host menu. Imported config, private/public keys
+and original known_hosts are in DSiSSH/ssh/. The deployment importer currently
+accepts only unencrypted OpenSSH Ed25519 key pairs. No agent is copied/forwarded.
+Explicit IdentityFile and IdentitiesOnly rules are honored; without IdentityFile,
+choose an imported key from the picker. ~/.ssh/KEY_NAME maps to this directory.
 
-Terminal:
-32 columns x 24 rows, VT100 subset, 16 colours, 256 lines of scrollback.
-ASCII plus substitutions for UTF-8 box drawing; other Unicode is shown as '?'.
-One active session. No SFTP or onboard VPN. DNS resolution and cryptographic operations
-can briefly pause input. Servers must permit the selected authentication method.
+Supported rules: Host patterns/negation, HostName, User, Port, IdentityFile,
+IdentitiesOnly, ProxyJump, Match all, and the bounded LAN TCP-probe form:
+  Match host PATTERN exec "nc -z -w SECONDS IPv4 PORT"
+SECONDS must be 1-5. Probes run on the DSi; no shell command is executed.
+Up to 32 explicit aliases and 12 identities are supported. Routes allow four SSH
+sessions total, including gateways and destination. Use named Host blocks for
+jumps; comma-separated or inline user@host:port jumps are unsupported.
+Each hop verifies its own server key. Destination DNS runs through the gateway.
+Cycles and unsupported active rules fail visibly.
 
-Build/deployment checks do not replace a launch and login test on the physical DSi.
+After key rejection, password fallback checks the server's allowed methods.
+IdentitiesOnly restricts keys, not passwords. Keyboard-interactive password
+challenges are supported. Check user@alias above each prompt: gateway and
+destination authenticate separately. Passwords are masked and not saved.
+START cancels; Enter submits; fallback allows up to three password attempts.
+Time spent typing is excluded from the network timeout.
 
-Wi-Fi startup-8:
-A at Wi-Fi setup selects the DSi/WPA2 radio (default after 8 seconds).
-X selects the DS-compatible radio for existing open/WEP networks only.
-R opens a touch-keyboard test. Do not change router security for this test.
-SD and radio initialization have 15-second watchdogs; connection has a 45-second limit.
-A moving counter and key echo show that input remains responsive.
-If hardware initialization times out, power OFF before trying another radio mode.
-DSiSSH/wifi-startup.log records startup stages, saved-profile count and IPv4 status.
-Unlaunch Wi-Fi boot and BlocksDS use different software stacks.
+Files
+-----
+DSiSSH/profiles.tsv: up to eight tab-separated host/port/user/key-path profiles.
+Selecting a profile opens its fields; saving a ninth replaces the last profile.
+DSiSSH/known_hosts: accepted server public keys and merged imported trust.
+DSiSSH/profiles.example.tsv: documentation only; not loaded automatically.
+DSiSSH/ssh/default-user: imported default username.
+DSiSSH/ssh/identities.list: imported identity paths for the picker.
+DSiSSH/licenses/: application and dependency licence notices.
+Profile/trust replacement uses recoverable .bak files.
 
-startup-3 fixes:
-Uses the native console SD driver only and skips the loader-patched DLDI probe.
-Progress uses direct console output, so a worker holding stdout cannot block it.
-Deadlines use independent hardware timers rather than a VBlank callback.
-The SD fault test holds stdout while stalled and checks input and the watchdog.
+Wi-Fi troubleshooting
+---------------------
+SD and radio initialization have 15-second watchdogs; association/IPv4 has a
+45-second deadline. The moving counter and key echo show input is responsive.
+If a driver stalls, power OFF before retrying: it may still hold locks.
+The app uses the native console SD interface and skips loader-patched DLDI.
+Association/IP queries run off the UI thread; packet-worker priority permits
+input/progress to run. Unlaunch Wi-Fi boot uses a separate software stack.
 
-startup-8 fixes:
-Stage-2 association and IP queries run off the UI thread.
-The SDK packet worker shares CPU priority with input and lwIP, preventing starvation.
-Continuing without a log disables all later log-file attempts.
-Logging errors show the actual errno and SD status, without assuming a lock switch.
-Live traces are checkpointed from a separate worker every five seconds during search.
-The retry screen reports whether a checkpoint was saved.
+DSiSSH/wifi-startup.log records startup stages, Wi-Fi profile/AP counts, input
+counters and IPv4 status, when writable. Network passwords and typed commands
+are not logged. Search traces checkpoint every five seconds and on failure.
+At the retry screen wait for Log: saved before powering off; pending/saving
+means the checkpoint has not finished. Forced power-off can lose recent events.
+A log-open error shows errno and native SD status. Continuing without logging
+disables later attempts; the error does not imply a physical lock switch.
+After a search timeout: A retries, R tests the keyboard, START exits.
+Without a DNS server, numeric SSH addresses can still work.
 
-Startup-8: DSi/WPA2 remains the default for WPA2-AES.
-R at the eight-second startup menu tests the touch keyboard.
-Button presses echo during search. The lower screen shows button state.
-Search diagnostics save every five seconds. At failure, wait for Log: saved
-before powering off. Log: saving means a write has not completed.
-If launch through TWiLight still fails, try NDS/DSiSSH.nds directly in
-Unlaunch's file browser. Physical WPA2 connectivity still needs testing.
+Terminal and verification
+-------------------------
+32 columns x 24 rows, VT100 subset, 16 colours, alternate screen, scrolling
+regions, cursor queries and 256 lines of scrollback. UTF-8 box drawing becomes
+ASCII; other Unicode becomes '?'. One active terminal session. No SFTP or onboard
+VPN. DNS and individual cryptographic operations can briefly pause input.
+The server must be reachable and allow the selected authentication method.
 
-Startup-8: launch NDS/DSiSSH.nds from Unlaunch's file browser.
-The physical console connected successfully to WPA2 and acquired an IPv4 address.
-With no saved SSH hosts, the host/IP text field opens immediately.
-With saved hosts, touch Up/Down to select and Enter to open the fields.
-Passwords display asterisks. SSH terminal echo is supplied by the remote host.
+Direct Unlaunch launch, WPA2/IPv4, password login/command entry, password fallback
+and ProxyJump have been confirmed on the tested console. Startup-10 fixes cursor
+restoration after keyboard-protocol controls and corrects cursor-forward motion.
+Native tests and emulator replay cover this fix; physical retesting of the
+application-exit display issue remains pending. Build/emulator checks do not
+replace a physical launch/login test. Test Ctrl+C, arrows, full-screen programs,
+return to the shell and reconnection after changes.
 
-Startup-8: SELECT sends Ctrl+C to the remote program; SSH stays connected.
-Tap touch Ctrl, release, then c; or hold Y and tap c as alternatives.
-START disconnects SSH. Ctrl+C handling belongs to the remote application.
-
-Imported SSH setup (startup-8):
-Select a config alias from the host menu. All eight keys and public companions
-from the laptop are in DSiSSH/ssh/, alongside its original config/known_hosts.
-Explicit IdentityFile and IdentitiesOnly rules are honored. If a rule has no
-IdentityFile, select the intended imported key from the picker.
-Host/HostName/User/Port rules, the two LAN TCP probes and ProxyJump are supported.
-LAN probes run on the DSi each time. Each jump host verifies its own server key.
-The original config's active aliases were checked for both LAN/fallback outcomes.
-The laptop profile has been removed; the laptop's sshd was not changed.
-Imported files and the app were read-back verified. Remote aliases need a
-physical connection test. Continue launching directly from Unlaunch.
-
-Startup-9 authentication fix:
-If a configured key is rejected, the client asks for the host's password.
-Keyboard-interactive password challenges are supported. Check the user@host
-shown above the password field. A jump gateway and its destination authenticate
-separately; a gateway password is never automatically sent to a destination.
-Passwords are masked and not saved. START cancels; Enter submits.
-There are up to three password attempts. Keys/config are unchanged by this update.
-
-Startup-10 display fix:
-Keyboard-protocol controls no longer restore the cursor accidentally when a
-terminal application exits. Cursor-forward movement now correctly moves right.
-The shell should resume at its intended row, keeping cleared rows below it blank.
-Native parser regressions and emulator replay are checked; retest your application
-on the DSi. Imported keys/config and password/ProxyJump behavior are preserved.
+Build, import, deployment and emulator instructions are in the repository README
+and docs/DEVELOPMENT.md. Ordinary deployment preserves profiles/trust/keys;
+explicit SSH import also removes matching local-computer manual profiles.

@@ -1,0 +1,86 @@
+# Development and emulator checks
+
+Start with the [build and test commands](../README.md#build) in the README. Run the commands below from the repository root. Generated binaries, screenshots, test credentials and logs belong in ignored `build/`, `dist/`, `.cache/` and `local/` directories.
+
+## Source map
+
+| Location | Responsibility |
+| --- | --- |
+| `source/main.c` | DSi UI, input, connection forms, startup workers and preview entry points |
+| `source/ssh_client.c` | SSH transport, trust, authentication, tunnels and terminal session |
+| `source/ssh_config.c` | Supported OpenSSH config subset, alias routing and identity paths |
+| `source/ed25519_key.c` | Unencrypted OpenSSH Ed25519 identity loader and signing adapter |
+| `source/terminal.c` | Terminal parser, screen state and scrollback |
+| `source/profiles.c`, `source/storage.c` | Profiles and recoverable FAT-style file replacement |
+| `source/startup_log.c` | Bounded startup trace and checkpoint storage |
+| `source/sd_backend.c`, `source/net_scheduler.c` | Native SD selection and SDK packet-worker priority policy |
+| `include/` | Application interfaces and vendored Monocypher headers |
+| `ports/arm9.cmake`, `Makefile` | libssh2 cross-compilation and BlocksDS application build |
+| `scripts/build.sh`, `scripts/container.sh`, `Dockerfile` | Pinned build environment and distribution generation |
+| `scripts/deploy.py`, `scripts/import_ssh.py` | Identified-card deployment and validated SSH import |
+| `tests/` | Native unit/integration tests and fault-injection fixtures |
+| `sdroot/DSiSSH/` | On-card help and example profiles |
+| `third_party/` | Pinned libssh2 submodule and Monocypher licence |
+
+## Native suite
+
+```sh
+./scripts/check.sh
+```
+
+`check.sh` ensures the build image matches the Dockerfile, then runs `scripts/test.sh` as root **inside the disposable container** so it can create test users, PAM configuration and loopback-only SSH servers. Do not run `scripts/test.sh` directly on the host. The wrapper restores ownership of generated test directories to the invoking user.
+
+The suite builds the pinned Mbed TLS 3.6.4 source with the target configuration, substituting Linux entropy, and links libssh2 against it. It runs terminal, profile/storage, logging, import-fixture, config, Ed25519 and SSH integration tests under AddressSanitizer/UndefinedBehaviorSanitizer where configured. It also produces `build/native/ssh-import-audit`, required by deployment with `--import-ssh`.
+
+Integration tests cover password, ECDSA, encrypted RSA and Ed25519 login; multiple identities; direct and jump-route key rejection/password fallback; per-hop credentials; keyboard-interactive login; host-key fingerprints and changed-key rejection; stdout/stderr; PTY size/input; Ctrl+C; refusal, cancellation and timeout paths. Storage tests simulate FAT rename semantics and interrupted updates. Import fixtures check source preservation, copied files, trust merging and local-profile cleanup, including recovery files.
+
+## Preview builds
+
+Build the production application first to populate `build/deps/`, then select a preview mode through the container wrapper:
+
+```sh
+./scripts/container.sh scripts/build.sh
+./scripts/container.sh scripts/preview.sh input
+```
+
+The preview ROM is `.cache/ui-preview/DSiSSH.nds`. Each invocation replaces that preview ROM; it does not replace `dist/DSiSSH.nds`. Previews run in DS-mode emulators without real networking and are not deployment builds.
+
+| Mode | Purpose |
+| --- | --- |
+| `terminal` (default) | Terminal rendering and touch keyboard |
+| `input` | Outgoing input bytes; SELECT, touch Ctrl+C and Y+C should produce `03` |
+| `form` | Saved-host chooser and manual input fields |
+| `config` | Synthetic nine-alias menu and identity picker |
+| `auth` | Distinct gateway/destination labels and masked credential prompts |
+| `restore` | Application cleanup and return-to-shell cursor regression |
+| `sd` | Stalled SD worker holding stdout, with responsive progress/watchdog |
+| `wifi` | Stalled Wi-Fi initialization worker and watchdog |
+| `dldi` | SD-startup path used by the legacy DLDI comparison |
+| `connect` | Searching connection worker/UI with a five-second test deadline |
+| `net` | Continuously ready packet worker and a ten-second deadline |
+
+Only the input debug preview displays outgoing byte counts/hex. The production application does not log typed commands or credentials.
+
+## Scripted emulator captures
+
+These scripts build the selected preview and use the `dsissh-emulator` Docker image (DeSmuME, Xvfb and screenshot/input tools). They build that image when absent. Inspect their screenshots; a successful script exit alone does not verify visual correctness.
+
+| Command | Inspect under `local/` |
+| --- | --- |
+| `./scripts/test-form-preview.sh` | `form-*.png` |
+| `./scripts/test-config-preview.sh` | `config-host-menu.png`, `config-key-menu.png`, `config-key-selected.png` |
+| `./scripts/test-auth-preview.sh` | `auth-*.png` |
+| `./scripts/test-restoration-preview.sh` | `restore-app.png`, `restore-shell.png` |
+| `./scripts/test-connection-preview.sh` | `connect-*.png` |
+| `./scripts/test-storage-preview.sh` | `dldi-control.png`, `dldi-fixed.png` |
+| `./scripts/test-network-preview.sh` | `net-control.png`, `net-fixed.png`, `net-deadline.png` |
+
+The storage comparison injects a legacy DLDI driver that disables interrupts during startup. The control freezes at “Opening SD (0s)”; the native-only policy skips that probe and reaches a normal missing-SD error in DeSmuME. The scheduling comparison runs an always-ready worker: the old priority starves input/progress, while the current policy permits touch echo and the deadline. Both are controlled reproductions, not physical connectivity tests.
+
+The connection preview checks button feedback, touch echo, timeout, retry and cancellation. Production retains its real driver calls and 45-second association deadline. The restoration preview replays terminal cleanup and a keyboard-protocol pop; the shell should remain below retained application output, with the cleared area below it blank. Native tests also check fragmented controls, unprefixed cursor save/restore, horizontal bounds and alternate-screen restoration.
+
+## Hardware verification
+
+Use the [current hardware status and acceptance steps](../README.md#tests-and-hardware-status). Emulator UI checks cannot validate the native SD interface, ARM7 radio, WPA2 association or remote applications on a physical DSi. Keep hardware observations separate from native and emulator results. Historical reports, when available locally, are in ignored `local/hardware-reports/`; they are not required build inputs.
+
+When changing controls, authentication, startup behavior or terminal support, update both [README.md](../README.md) and the deployed [README.txt](../sdroot/DSiSSH/README.txt). Changes to preview modes or test scripts should also update this guide.
