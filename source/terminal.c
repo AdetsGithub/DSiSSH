@@ -252,6 +252,17 @@ static void csi(Terminal *t, char cmd) {
                 }
                 if (n == 25)
                     t->cursor = on;
+                /* Full-screen apps own their transcript and request wheel
+                 * events rather than terminal-local history navigation. */
+                if (n == 1000 || n == 1002 || n == 1003) {
+                    unsigned bit = 1u << (n - 1000);
+                    if (on)
+                        t->mouse_modes |= bit;
+                    else
+                        t->mouse_modes &= ~bit;
+                }
+                if (n == 1006)
+                    t->mouse_sgr = on;
                 if (n == 1049 || n == 47 || n == 1047) {
                     if (on && !t->alt) {
                         memcpy(t->alternate, t->screen, sizeof t->screen);
@@ -417,6 +428,28 @@ void term_feed(Terminal *t, const char *s, size_t len) {
 void term_scroll_view(Terminal *t, int delta) {
     t->view = clamp(t->view + delta, 0, t->history_count);
     t->dirty = 1;
+}
+size_t term_scroll_input(Terminal *t, int delta, char *out, size_t size) {
+    if (!t->mouse_modes) {
+        term_scroll_view(t, delta);
+        return 0;
+    }
+    /* Report the wheel over the transcript, away from a bottom composer.
+     * Wheel events have no matching button-release report. */
+    const char *event;
+    if (t->mouse_sgr)
+        event = delta > 0 ? "\033[<64;1;1M" : "\033[<65;1;1M";
+    else
+        event = delta > 0 ? "\033[M`!!" : "\033[Ma!!";
+    size_t length = strlen(event), used = 0;
+    int steps = clamp(delta, -TERM_ROWS, TERM_ROWS);
+    if (steps < 0)
+        steps = -steps;
+    for (int i = 0; i < steps && length <= size - used; i++) {
+        memcpy(out + used, event, length);
+        used += length;
+    }
+    return used;
 }
 const Cell *term_row(const Terminal *t, int row) {
     int r = row - t->view;

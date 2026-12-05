@@ -124,6 +124,11 @@ static void arrow(char c) {
     char seq[3] = {27, terminal.app_cursor ? 'O' : '[', c};
     enqueue(seq, sizeof seq);
 }
+static void scroll_input(int delta) {
+    char bytes[128];
+    size_t n = term_scroll_input(&terminal, delta, bytes, sizeof bytes);
+    enqueue(bytes, n);
+}
 static int tick(void *ctx) {
     (void)ctx;
     draw();
@@ -173,9 +178,9 @@ static int tick(void *ctx) {
         if (pressed & KEY_L)
             scroll_keys |= held;
         if ((scroll_keys & KEY_UP) || typed == DVK_UP)
-            term_scroll_view(&terminal, 8);
+            scroll_input(8);
         if ((scroll_keys & KEY_DOWN) || typed == DVK_DOWN)
-            term_scroll_view(&terminal, -8);
+            scroll_input(-8);
         if (typed == DVK_UP || typed == DVK_DOWN || typed == DVK_LEFT || typed == DVK_RIGHT)
             typed = 0;
     } else {
