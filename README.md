@@ -152,3 +152,6 @@ Deployment records and any previous binary are stored in ignored `local/deployme
 Application code is MIT licensed; see [LICENSE](LICENSE). libssh2 is BSD-3-Clause; Monocypher, BlocksDS/libnds and Mbed TLS have their own notices. `scripts/build.sh` collects dependency notices in `dist/licenses/` for deployment.
 
 References: [BlocksDS Wi-Fi](https://blocksds.skylyrac.net/tutorial/advanced/wifi/), [BlocksDS Docker setup](https://blocksds.skylyrac.net/docs/setup/docker/), [libssh2](https://libssh2.org/).
+
+
+DSiWiFi integration: when `sd:/DSiWiFi/selected-network.conf` contains a valid version-1 selection, DSi/WPA2 mode first reconnects using that profile. Missing/invalid selections retain firmware autoconnection; a failed selection falls back to firmware profiles before the existing retry screen. DS-compatible mode ignores the selection. Wi-Fi management remains in the separate DSiWiFi application. Its shared parser/SDK adapter are mirrored in `include/`, with identical-copy and native security-selection tests in the adjacent DSiWiFi repository. No running connection is transferred between applications. Clear/forget the selection in DSiWiFi to return to firmware defaults. Wi-Fi passwords in the selection file are readable from the SD card and never logged.

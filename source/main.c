@@ -1,6 +1,7 @@
 #include "ssh_client.h"
 #include "ssh_config.h"
 #include "selected_network.h"
+#include "selected_connect.h"
 #include "startup_log.h"
 #include "terminal.h"
 #include <dswifi9.h>
@@ -557,18 +558,17 @@ static volatile int connection_done, connection_cancel, connection_result;
 static volatile int connection_state, connection_call, connection_aps;
 static volatile int connection_known, connection_compatible;
 static volatile uint32_t connection_ip, connection_polls;
+static int selected_connection_wait(void *unused) {
+    (void)unused;
+    cothread_yield_irq(IRQ_VBLANK);
+    return connection_cancel;
+}
 static int connection_worker(void *unused) {
     (void)unused;
     connection_call = 1;
 #ifndef DSISSH_CONNECT_PREVIEW
     if (use_selected_network) {
-        Wifi_AccessPoint ap = {0};
-        ap.ssid_len = selected_network.ssid_len;
-        memcpy(ap.ssid, selected_network.ssid, ap.ssid_len);
-        Wifi_SetIP(0, 0, 0, 0, 0);
-        int result = Wifi_ConnectSecureAP(&ap,
-            selected_network.secure ? selected_network.key : NULL,
-            strlen(selected_network.key));
+        int result = wn_connect_start(&selected_network, millis, selected_connection_wait, NULL);
         if (result) {
             connection_result = -1;
             connection_done = 1;
