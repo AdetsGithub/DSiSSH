@@ -2,6 +2,8 @@
 
 A [BlocksDS](https://blocksds.skylyrac.net/) SSH terminal for the Nintendo DSi, using the console SD card and saved DSi Wi-Fi settings.
 
+![DSiSSH running a remote terminal on a Nintendo DSi, with shell output on the top screen and the touch keyboard on the bottom screen.](demo-img.jpeg)
+
 ## Use on the DSi
 
 1. Configure a working Wi-Fi connection in DSi System Settings (advanced settings for WPA2). The application requires **DSi mode**.
