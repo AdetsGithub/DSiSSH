@@ -15,7 +15,9 @@ static void clear_cells(Terminal *t, Cell *p, int n) {
 static void scroll(Terminal *t, int down) {
     int a = t->top, b = t->bottom;
     if (!down) {
-        if (!t->alt && a == 0 && b == TERM_ROWS - 1) {
+        /* A shorter region may reserve footer rows. Output leaving the top
+         * of the main screen still belongs in local scrollback. */
+        if (!t->alt && a == 0) {
             memcpy(t->history[t->history_next], t->screen[0], sizeof t->screen[0]);
             t->history_next = (t->history_next + 1) % TERM_HISTORY;
             if (t->history_count < TERM_HISTORY)

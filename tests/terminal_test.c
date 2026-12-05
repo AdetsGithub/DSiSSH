@@ -62,6 +62,22 @@ int main(void) {
     assert(t.view == t.history_count);
     term_scroll_view(&t, -999);
     assert(t.view == 0);
+    /* Applications can reserve bottom rows and scroll the output region.
+     * Lines leaving the top of that region must still reach local history. */
+    term_init(&t);
+    feed("\033[24;1HFOOTER\033[1;22r\033[H");
+    for (int i = 0; i < 40; i++) {
+        char line[24];
+        snprintf(line, sizeof line, "%02d\r\n", i);
+        feed(line);
+    }
+    assert(t.history_count == 19);
+    term_scroll_view(&t, 8);
+    assert(t.view == 8);
+    assert(term_row(&t, 0)[0].ch == '1' && term_row(&t, 0)[1].ch == '1');
+    term_scroll_view(&t, -8);
+    assert(term_row(&t, 0)[0].ch == '1' && term_row(&t, 0)[1].ch == '9');
+    assert(t.screen[23][0].ch == 'F');
     term_init(&t);
     feed("\033[2;4r\033[4;1Hbottom\n");
     assert(t.screen[2][0].ch == 'b');
