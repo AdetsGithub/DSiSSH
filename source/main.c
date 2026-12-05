@@ -27,6 +27,7 @@ static uint16_t *pixels;
 static char queue[512];
 static size_t queued;
 static int session_active;
+static int scroll_mode;
 static unsigned keys, pressed, held, raw_buttons;
 static ButtonBuffer button_buffer;
 static uint32_t input_frames, button_events, touch_events;
@@ -90,6 +91,9 @@ static void draw(void) {
         consoleSelect(&lower);
         consoleSetCursor(&lower, 0, 5);
         consolePrintString(info);
+        consoleSetCursor(&lower, 0, 6);
+        consolePrintString(scroll_mode ? "[Scroll ON ] Tap to turn off    "
+                                       : "[Scroll OFF] Tap to turn on     ");
     }
     terminal.dirty = 0;
 }
@@ -105,6 +109,7 @@ static void status(void *ctx, const char *s) {
     (void)ctx;
     if (!strncmp(s, "Connected.", 10)) {
         session_active = 1;
+        scroll_mode = 0;
         term_init(&terminal);
     }
     consoleSelect(&lower);
@@ -144,10 +149,12 @@ static int tick(void *ctx) {
     /* Snapshot input before any UI/library callback can change SDK latches.
      * ARM9 buttons are readable independently of ARM7 touch/FIFO delivery. */
     int old_ime = enterCriticalSection();
+    raw_buttons = (~REG_KEYINPUT) & BUTTON_INPUT_MASK;
+    button_input_refresh(&button_buffer, raw_buttons);
     ButtonEvent physical = button_input_take(&button_buffer);
-    raw_buttons = button_buffer.held;
     leaveCriticalSection(old_ime);
-    held = (keysHeld() & ~BUTTON_INPUT_MASK) | physical.held;
+    unsigned sdk_held = keysHeld();
+    held = (sdk_held & ~BUTTON_INPUT_MASK) | raw_buttons;
     pressed = (keysDown() & ~BUTTON_INPUT_MASK) | physical.pressed;
     /* SDK repeat state can lag the direct hardware snapshot. In particular,
      * stale A/B repeats must not reset a physical L+arrow scroll to live. */
@@ -160,17 +167,29 @@ static int tick(void *ctx) {
         touch_events++;
     if (!session_active)
         return (pressed & KEY_START) ? -1 : 0;
+    /* The touch control sits above the keyboard, with a second row of
+     * padding. It also makes scrolling usable if a shoulder switch fails. */
+    if (pressed & KEY_TOUCH) {
+        touchPosition touch;
+        touchRead(&touch);
+        if (touch.px < 240 && touch.py >= 48 && touch.py < 64) {
+            scroll_mode = !scroll_mode;
+            terminal.dirty = 1;
+            typed = 0;
+        }
+    }
     /* Refresh even without terminal output so hardware input can be checked
      * in an idle shell. No commands or credentials are displayed here. */
     static unsigned shown_buttons = ~0u;
-    unsigned scroll_buttons = raw_buttons & (KEY_L | KEY_UP | KEY_DOWN);
+    unsigned scroll_buttons = raw_buttons | ((sdk_held & BUTTON_INPUT_MASK) << 10);
     if (shown_buttons != scroll_buttons) {
         char info[40];
-        snprintf(info, sizeof info, "L:%-4s Up:%-4s Down:%-4s      ",
+        snprintf(info, sizeof info, "L:%-4s U:%-4s D:%-4s %03X/%03X ",
                  raw_buttons & KEY_L ? "held" : "--", raw_buttons & KEY_UP ? "held" : "--",
-                 raw_buttons & KEY_DOWN ? "held" : "--");
+                 raw_buttons & KEY_DOWN ? "held" : "--", raw_buttons,
+                 sdk_held & BUTTON_INPUT_MASK);
         consoleSelect(&lower);
-        consoleSetCursor(&lower, 0, 6);
+        consoleSetCursor(&lower, 0, 8);
         consolePrintString(info);
         shown_buttons = scroll_buttons;
     }
@@ -192,18 +211,16 @@ static int tick(void *ctx) {
         terminal.view = 0;
         terminal.dirty = 1;
     }
-    if (held & KEY_L) {
-        /* Accept either order of the chord, and touch arrows as well as
-         * the D-pad. Do not discard unrelated keys while L is held. */
+    if (scroll_mode || (physical.held & KEY_L)) {
+        /* Saved modifier bits qualify only the physical event captured
+         * with them. Touch arrows below use the current hardware state. */
         unsigned scroll_keys = keys;
         if (pressed & KEY_L)
-            scroll_keys |= held;
-        if ((scroll_keys & KEY_UP) || typed == DVK_UP)
+            scroll_keys |= physical.held;
+        if (scroll_keys & KEY_UP)
             scroll_input(8);
-        if ((scroll_keys & KEY_DOWN) || typed == DVK_DOWN)
+        if (scroll_keys & KEY_DOWN)
             scroll_input(-8);
-        if (typed == DVK_UP || typed == DVK_DOWN || typed == DVK_LEFT || typed == DVK_RIGHT)
-            typed = 0;
     } else {
         if (keys & KEY_UP)
             arrow('A');
@@ -213,6 +230,14 @@ static int tick(void *ctx) {
             arrow('C');
         if (keys & KEY_LEFT)
             arrow('D');
+    }
+    if (scroll_mode || (held & KEY_L)) {
+        if (typed == DVK_UP)
+            scroll_input(8);
+        if (typed == DVK_DOWN)
+            scroll_input(-8);
+        if (typed == DVK_UP || typed == DVK_DOWN || typed == DVK_LEFT || typed == DVK_RIGHT)
+            typed = 0;
     }
     int c = typed;
     if (c == DVK_UP)
@@ -391,7 +416,7 @@ static void init_ui(void) {
         colors[i] = RGB15(r, g, b) | BIT(15);
     }
     consoleInit(&lower, 0, BgType_Text4bpp, BgSize_T_256x256, 31, 3, false, true);
-    consoleSetWindow(&lower, 0, 0, 32, 7);
+    consoleSetWindow(&lower, 0, 0, 32, 9);
     keyboard = keyboardDemoInit();
     keyboard->scrollSpeed = 0;
     keyboardModifierModeSet(KeyboardModifiersStickOnce);
