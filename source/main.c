@@ -73,6 +73,20 @@ static void draw(void) {
             }
         }
     }
+    if (session_active) {
+        char info[40];
+        if (!terminal.history_count)
+            snprintf(info, sizeof info, "%-31s", "No scrollback yet");
+        else {
+            char position[32];
+            snprintf(position, sizeof position, "History: %d/%d lines", terminal.view,
+                     terminal.history_count);
+            snprintf(info, sizeof info, "%-31s", position);
+        }
+        consoleSelect(&lower);
+        consoleSetCursor(&lower, 0, 5);
+        consolePrintString(info);
+    }
     terminal.dirty = 0;
 }
 static void text(const char *s) {
@@ -1095,11 +1109,14 @@ int main(void) {
     status(NULL, "Connected. Input byte test");
     screen("Input byte test\r\nCtrl, then c: expect 03\r\nSELECT: expect 03\r\nHold Y, tap c: "
            "expect 03\r\nA: 0D  B/R: 1B\r\nL+Up/Down: local history\r\n\r\n");
+    /* Exercise output above reserved footer rows, as used by terminal apps. */
+    text("\033[1;22r\033[H");
     for (int row = 0; row < 40; row++) {
         char line[40];
         snprintf(line, sizeof line, "History line %02d\r\n", row);
         text(line);
     }
+    text("\033[r\033[22;1H");
     text("A:0D B/R:1B SELECT:03\r\n");
     while (tick(NULL) >= 0) {
         char bytes[512];

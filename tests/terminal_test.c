@@ -82,6 +82,7 @@ int main(void) {
     feed("\033[2;4r\033[4;1Hbottom\n");
     assert(t.screen[2][0].ch == 'b');
     assert(t.screen[0][0].ch == ' ');
+    assert(t.history_count == 0); /* Interior pane scrolling isn't shell history. */
     term_init(&t);
     feed("abcde\033[1;2H\033[2P");
     assert(t.screen[0][1].ch == 'd');

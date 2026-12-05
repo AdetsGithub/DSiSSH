@@ -25,10 +25,12 @@ The server must be reachable from the DSi's network, have SSH enabled, and permi
 | Hold X while typing | Alt |
 | A | Enter |
 | B (or R) | Escape |
-| Hold L + physical or touch Up / Down | Local scrollback (8 lines per step) |
+| Hold left shoulder L + physical or touch Up / Down | Local scrollback (8 lines per step; hold D-pad to repeat) |
 | START | Disconnect or cancel; exit at host list |
 
 In connection and password fields, **A** accepts and **B** cancels. Local scrollback shows earlier shell output, including while a full-screen app is open; it does not record the app’s alternate-screen contents. L + Down returns toward the live screen. Typing or pressing A/B/R returns to the live screen.
+
+The lower screen shows `History: offset/available lines`, or `No scrollback yet` when nothing has scrolled off the top. Output above reserved footer rows is retained too. To check, run `seq 1 100` in the shell, then hold the left shoulder button and press Up; Down returns toward offset 0.
 
 For touch Ctrl+C, tap **Ctrl**, release it, then tap **c**. Holding physical **Y** while tapping **c** also works. SELECT sends one ETX byte per press regardless of sticky modifiers. The remote application decides how to handle Ctrl+C.
 

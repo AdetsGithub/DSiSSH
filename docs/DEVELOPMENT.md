@@ -30,7 +30,7 @@ Start with the [build and test commands](../README.md#build) in the README. Run 
 
 `check.sh` ensures the build image matches the Dockerfile, then runs `scripts/test.sh` as root **inside the disposable container** so it can create test users, PAM configuration and loopback-only SSH servers. Do not run `scripts/test.sh` directly on the host. The wrapper restores ownership of generated test directories to the invoking user.
 
-The suite builds the pinned Mbed TLS 3.6.4 source with the target configuration, substituting Linux entropy, and links libssh2 against it. It runs terminal, profile/storage, logging, import-fixture, config, Ed25519 and SSH integration tests under AddressSanitizer/UndefinedBehaviorSanitizer where configured. It also produces `build/native/ssh-import-audit`, required by deployment with `--import-ssh`.
+The suite builds the pinned Mbed TLS 3.6.4 source with the target configuration, substituting Linux entropy, and links libssh2 against it. It runs terminal, physical-button repeat, profile/storage, logging, import-fixture, config, Ed25519 and SSH integration tests under AddressSanitizer/UndefinedBehaviorSanitizer where configured. It also produces `build/native/ssh-import-audit`, required by deployment with `--import-ssh`.
 
 Integration tests cover password, ECDSA, encrypted RSA and Ed25519 login; multiple identities; direct and jump-route key rejection/password fallback; per-hop credentials; keyboard-interactive login; host-key fingerprints and changed-key rejection; stdout/stderr; PTY size/input; Ctrl+C; refusal, cancellation and timeout paths. Storage tests simulate FAT rename semantics and interrupted updates. Import fixtures check source preservation, copied files, trust merging and local-profile cleanup, including recovery files.
 
@@ -48,7 +48,7 @@ The preview ROM is `.cache/ui-preview/DSiSSH.nds`. Each invocation replaces that
 | Mode | Purpose |
 | --- | --- |
 | `terminal` (default) | Terminal rendering and touch keyboard |
-| `input` | Outgoing bytes: A produces `0D`, B/R `1B`, SELECT/touch Ctrl+C/Y+C `03`; seeded history exercises L + physical/touch Up/Down |
+| `input` | Outgoing bytes: A produces `0D`, B/R `1B`, SELECT/touch Ctrl+C/Y+C `03`; history above reserved footer rows exercises L + physical/touch Up/Down, with visible history position |
 | `form` | Saved-host chooser and manual input fields |
 | `config` | Synthetic nine-alias menu and identity picker |
 | `auth` | Distinct gateway/destination labels and masked credential prompts |
@@ -67,7 +67,7 @@ These scripts build the selected preview and use the `dsissh-emulator` Docker im
 
 | Command | Inspect under `local/` |
 | --- | --- |
-| `./scripts/test-input-preview.sh` | `input-bytes.png`, `input-history.png`, `input-live.png`, `input-reverse-chord.png`, `input-return.png` |
+| `./scripts/test-input-preview.sh` | `input-bytes.png`, `input-history.png`, `input-live.png`, `input-reverse-chord.png`, `input-return.png`, `input-repeat.png`, `input-released.png`, `input-repeat-live.png` |
 | `./scripts/test-form-preview.sh` | `form-*.png` |
 | `./scripts/test-config-preview.sh` | `config-host-menu.png`, `config-key-menu.png`, `config-key-selected.png` |
 | `./scripts/test-auth-preview.sh` | `auth-*.png` |

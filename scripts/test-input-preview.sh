@@ -25,6 +25,12 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entryp
  sleep .4; scrot -o /work/local/input-reverse-chord.png
  press x
  sleep .4; scrot -o /work/local/input-return.png
+ # A held chord must repeat from hardware, and stop when released.
+ xdotool keydown q; xdotool keydown Up; sleep 1.2; xdotool keyup Up; xdotool keyup q
+ sleep .4; scrot -o /work/local/input-repeat.png
+ sleep .6; scrot -o /work/local/input-released.png
+ xdotool keydown q; xdotool keydown Down; sleep 1.2; xdotool keyup Down; xdotool keyup q
+ sleep .4; scrot -o /work/local/input-repeat-live.png
  kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" || true
 '
-printf '%s\n' 'Inspect local/input-*.png: bytes 0D 1B 1B, history movement, return to live view.'
+printf '%s\n' 'Inspect local/input-*.png: bytes 0D 1B 1B, history movement, repeat/release, return to live view.'
