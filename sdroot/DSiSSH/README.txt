@@ -1,4 +1,4 @@
-DSiSSH (startup-11)
+DSiSSH (startup-12)
 ==================
 
 Launch and connect
@@ -26,12 +26,15 @@ Touch keyboard: type, Enter, Backspace, Tab; sticky Ctrl/Alt
 D-pad: arrows; A: Enter; B (or R): Escape
 SELECT: send Ctrl+C (03), keeping SSH connected
 Hold Y while typing: Ctrl; hold X: Alt
-Hold left shoulder L+physical/touch Up/Down: local scrollback, 8 lines per step
+Hold left shoulder L+physical/touch Up/Down: scroll, 8 lines per step
 Hold the D-pad direction to repeat.
-History shows earlier shell output even while a full-screen app is open.
-Alternate-screen app contents are not recorded. L+Down returns toward live view.
+Mouse-aware apps (including Codex CLI) receive wheel events to scroll their own
+content. Otherwise, history shows earlier shell output. Alternate-screen app
+contents are not recorded locally. L+Down returns toward live view.
 Typing or pressing A/B/R returns to live view.
-The lower screen shows History: offset/available lines, or No scrollback yet.
+The lower screen shows History: offset/available lines, No scrollback yet,
+or Scroll: remote application. The last status row shows physical L/Up/Down
+as held or --. Physical chords are buffered even during busy SSH/UI frames.
 Output above reserved footer rows is retained too. Test in the shell with
 seq 1 100, then hold left shoulder L and press Up; Down returns toward offset 0.
 START: disconnect/cancel, or exit at host list

@@ -7,6 +7,7 @@ Start with the [build and test commands](../README.md#build) in the README. Run 
 | Location | Responsibility |
 | --- | --- |
 | `source/main.c` | DSi UI, input, connection forms, startup workers and preview entry points |
+| `source/button_input.c` | VBlank button sampling, modifier-preserving event queue and repeat timing |
 | `source/ssh_client.c` | SSH transport, trust, authentication, tunnels and terminal session |
 | `source/ssh_config.c` | Supported OpenSSH config subset, alias routing and identity paths |
 | `source/ed25519_key.c` | Unencrypted OpenSSH Ed25519 identity loader and signing adapter |
@@ -49,6 +50,7 @@ The preview ROM is `.cache/ui-preview/DSiSSH.nds`. Each invocation replaces that
 | --- | --- |
 | `terminal` (default) | Terminal rendering and touch keyboard |
 | `input` | Outgoing bytes: A produces `0D`, B/R `1B`, SELECT/touch Ctrl+C/Y+C `03`; history above reserved footer rows exercises L + physical/touch Up/Down, with visible history position |
+| `scroll` | Short physical chords during 500 ms UI pauses, shell history, SGR wheel-driven simulated app, touch arrows and application cleanup |
 | `form` | Saved-host chooser and manual input fields |
 | `config` | Synthetic nine-alias menu and identity picker |
 | `auth` | Distinct gateway/destination labels and masked credential prompts |
@@ -68,6 +70,7 @@ These scripts build the selected preview and use the `dsissh-emulator` Docker im
 | Command | Inspect under `local/` |
 | --- | --- |
 | `./scripts/test-input-preview.sh` | `input-bytes.png`, `input-history.png`, `input-live.png`, `input-reverse-chord.png`, `input-return.png`, `input-repeat.png`, `input-released.png`, `input-repeat-live.png` |
+| `./scripts/test-scroll-preview.sh` | `scroll-shell-{live,up,down}.png`, `scroll-app-{live,up,down,touch-up}.png`, `scroll-shell-restored{,-up}.png` |
 | `./scripts/test-form-preview.sh` | `form-*.png` |
 | `./scripts/test-config-preview.sh` | `config-host-menu.png`, `config-key-menu.png`, `config-key-selected.png` |
 | `./scripts/test-auth-preview.sh` | `auth-*.png` |
@@ -79,6 +82,8 @@ These scripts build the selected preview and use the `dsissh-emulator` Docker im
 The storage comparison injects a legacy DLDI driver that disables interrupts during startup. The control freezes at “Opening SD (0s)”; the native-only policy skips that probe and reaches a normal missing-SD error in DeSmuME. The scheduling comparison runs an always-ready worker: the old priority starves input/progress, while the current policy permits touch echo and the deadline. Both are controlled reproductions, not physical connectivity tests.
 
 The connection preview checks button feedback, touch echo, timeout, retry and cancellation. Production retains its real driver calls and 45-second association deadline. The restoration preview replays terminal cleanup and a keyboard-protocol pop; the shell should remain below retained application output, with the cleared area below it blank. Native tests also check fragmented controls, unprefixed cursor save/restore, horizontal bounds and alternate-screen restoration.
+
+The scroll preview deliberately services the UI only twice a second. Short L + D-pad chords must survive those gaps, with the modifier state recorded by the VBlank sampler. Its simulated remote app consumes the same SGR wheel reports requested by Codex (`1000`/`1002`/`1003` mouse capture plus `1006` SGR encoding). Native scroll tests verify complete legacy/SGR reports, direction, bounded buffers, fragmented cleanup and shell-history routing. The preview is a protocol fixture, not a running authenticated Codex session. Production's bottom status row reports physical L/Up/Down; `L:--` while the shoulder is held means the hardware signal has not reached the sampler.
 
 ## Hardware verification
 

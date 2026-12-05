@@ -25,12 +25,12 @@ The server must be reachable from the DSi's network, have SSH enabled, and permi
 | Hold X while typing | Alt |
 | A | Enter |
 | B (or R) | Escape |
-| Hold left shoulder L + physical or touch Up / Down | Local scrollback (8 lines per step; hold D-pad to repeat) |
+| Hold left shoulder L + physical or touch Up / Down | Scroll 8 lines; hold D-pad to repeat |
 | START | Disconnect or cancel; exit at host list |
 
-In connection and password fields, **A** accepts and **B** cancels. Local scrollback shows earlier shell output, including while a full-screen app is open; it does not record the app’s alternate-screen contents. L + Down returns toward the live screen. Typing or pressing A/B/R returns to the live screen.
+In connection and password fields, **A** accepts and **B** cancels. In the shell, L + Up browses local output history and L + Down returns toward the live screen. Typing or pressing A/B/R returns to the live screen. When an application requests mouse capture (including Codex CLI's full-screen transcript), the same chord sends wheel events so the application scrolls its own content. Other alternate-screen apps can browse earlier shell history; their alternate-screen contents are not recorded locally.
 
-The lower screen shows `History: offset/available lines`, or `No scrollback yet` when nothing has scrolled off the top. Output above reserved footer rows is retained too. To check, run `seq 1 100` in the shell, then hold the left shoulder button and press Up; Down returns toward offset 0.
+The lower screen shows `History: offset/available lines`, `No scrollback yet`, or `Scroll: remote application`. The last status row shows whether physical L/Up/Down are held, even in an idle shell. Output above reserved footer rows is retained too. To check, run `seq 1 100` in the shell, then hold the left shoulder button and press Up; Down returns toward offset 0. Physical button events are sampled every VBlank and buffered across busy SSH/UI work.
 
 For touch Ctrl+C, tap **Ctrl**, release it, then tap **c**. Holding physical **Y** while tapping **c** also works. SELECT sends one ETX byte per press regardless of sticky modifiers. The remote application decides how to handle Ctrl+C.
 
@@ -126,7 +126,7 @@ Coverage includes terminal parsing and cursor restoration, storage recovery, sta
 
 See [development and emulator checks](docs/DEVELOPMENT.md) for the preview modes, screenshot scripts and source map. Emulator checks exercise actual UI code but cannot verify DSi SD/radio connectivity.
 
-On the tested physical console, direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump have been confirmed. The current application identifies itself as **startup-10**. Its terminal fix distinguishes keyboard-protocol controls from cursor restoration and corrects cursor-forward movement. Native regressions and emulator replay cover that fix; physical retesting of the reported application-exit display issue remains pending. Ctrl+C encoding and delivery have native/emulator coverage, but the originally reported running Codex session was not reproduced.
+On the tested physical console, direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump have been confirmed. The current application identifies itself as **startup-12**. Physical testing of startup-11 still found L + Up/Down ineffective in both the shell and Codex CLI. Startup-12 buffers physical chords across busy frames and routes scrolling to applications requesting mouse capture. Native and emulator regressions cover these changes; physical retesting remains pending. Application-exit display restoration and Ctrl+C also have native/emulator coverage, with the original running Codex session not reproduced.
 
 For hardware acceptance after changes, launch on the DSi, acquire an IP, log in, type commands, test SELECT/Ctrl+C and arrows, run `nano` and `tmux`, exit back to the shell and reconnect. Build and native integration success alone do not establish these hardware results.
 
