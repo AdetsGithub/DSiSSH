@@ -4,6 +4,7 @@
 #include "selected_connect.h"
 #include "startup_log.h"
 #include "terminal.h"
+#include "button_input.h"
 #include <dswifi9.h>
 #include <fat.h>
 #include <nds.h>
@@ -116,12 +117,15 @@ static int tick(void *ctx) {
     scanKeys();
     /* Snapshot input before any UI/library callback can change SDK latches.
      * ARM9 buttons are readable independently of ARM7 touch/FIFO delivery. */
-    static unsigned previous_buttons;
-    raw_buttons = (~REG_KEYINPUT) & 0x3ff;
-    held = (keysHeld() & ~0x3ffu) | raw_buttons;
-    pressed = (keysDown() & ~0x3ffu) | (raw_buttons & ~previous_buttons);
-    previous_buttons = raw_buttons;
-    keys = keysDownRepeat() | pressed;
+    static ButtonInput buttons;
+    unsigned physical_pressed;
+    raw_buttons = (~REG_KEYINPUT) & BUTTON_INPUT_MASK;
+    unsigned physical_keys = button_input_poll(&buttons, raw_buttons, &physical_pressed);
+    held = (keysHeld() & ~BUTTON_INPUT_MASK) | raw_buttons;
+    pressed = (keysDown() & ~BUTTON_INPUT_MASK) | physical_pressed;
+    /* SDK repeat state can lag the direct hardware snapshot. In particular,
+     * stale A/B repeats must not reset a physical L+arrow scroll to live. */
+    keys = (keysDownRepeat() & ~BUTTON_INPUT_MASK) | physical_keys | pressed;
     input_frames++;
     if (pressed & ~KEY_TOUCH)
         button_events++;
@@ -352,7 +356,7 @@ static void init_ui(void) {
     keyboard->scrollSpeed = 0;
     keyboardModifierModeSet(KeyboardModifiersStickOnce);
     keyboardShow();
-    keysSetRepeat(25, 5);
+    keysSetRepeat(BUTTON_INPUT_DELAY, BUTTON_INPUT_REPEAT);
     irqEnable(IRQ_VBLANK);
     clock_init();
     term_init(&terminal);

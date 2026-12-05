@@ -8,6 +8,8 @@ cmake -S third_party/libssh2 -B build/native/libssh2 -G Ninja \
 cmake --build build/native/libssh2 -j4
 cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude source/terminal.c tests/terminal_test.c -o build/native/terminal-test
 build/native/terminal-test
+cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/button_input.c tests/button_input_test.c -o build/native/button-input-test
+build/native/button-input-test
 cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude source/profiles.c source/storage.c tests/fat_rename.c -Wl,--wrap=rename tests/profiles_test.c -o build/native/profiles-test
 build/native/profiles-test
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/startup_log.c tests/startup_log_test.c -o build/native/startup-log-test
