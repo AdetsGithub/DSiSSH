@@ -23,10 +23,15 @@ Passwords/passphrases show asterisks and are not saved.
 Controls during SSH
 -------------------
 Touch keyboard: type, Enter, Backspace, Tab; sticky Ctrl/Alt
-D-pad: arrows; R: Escape
+D-pad: arrows; A: Enter; B (or R): Escape
 SELECT: send Ctrl+C (03), keeping SSH connected
 Hold Y while typing: Ctrl; hold X: Alt
-L+Up/Down: scrollback; START: disconnect/cancel, or exit at host list
+Hold L+physical/touch Up/Down: local scrollback, 8 lines per step
+History shows earlier shell output even while a full-screen app is open.
+Alternate-screen app contents are not recorded. L+Down returns toward live view.
+Typing or pressing A/B/R returns to live view.
+START: disconnect/cancel, or exit at host list
+In connection/password fields: A accepts, B cancels
 For touch Ctrl+C, tap Ctrl, release, then tap c. Y plus touch c also works.
 The remote application decides how to handle Ctrl+C.
 

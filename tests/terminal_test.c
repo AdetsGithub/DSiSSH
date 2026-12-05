@@ -33,6 +33,35 @@ int main(void) {
     assert(t.history_count == 256);
     term_scroll_view(&t, 12);
     assert(term_row(&t, 0)[0].ch == 'l');
+    /* Local history remains available while a full-screen app is active. */
+    term_init(&t);
+    for (int i = 0; i < 40; i++) {
+        char line[24];
+        snprintf(line, sizeof line, "%02d\r\n", i);
+        feed(line);
+    }
+    term_scroll_view(&t, 8);
+    Cell saved_row[TERM_COLS];
+    memcpy(saved_row, term_row(&t, 0), sizeof saved_row);
+    feed("40\r\n");
+    assert(t.view == 9);
+    assert(!memcmp(saved_row, term_row(&t, 0), sizeof saved_row));
+    feed("\033[?1049hAPP");
+    assert(t.alt && t.view == 0 && term_row(&t, 0)[0].ch == 'A');
+    term_scroll_view(&t, 8);
+    assert(t.view == 8);
+    assert(!memcmp(term_row(&t, 0), t.history[(t.history_next - 8 + TERM_HISTORY) % TERM_HISTORY],
+                   sizeof saved_row));
+    assert(!memcmp(term_row(&t, 8), t.alternate[0], sizeof saved_row));
+    term_scroll_view(&t, -8);
+    assert(t.view == 0 && term_row(&t, 0)[0].ch == 'A');
+    term_scroll_view(&t, 8);
+    feed("\033[?1049l");
+    assert(!t.alt && t.view == 0);
+    term_scroll_view(&t, 999);
+    assert(t.view == t.history_count);
+    term_scroll_view(&t, -999);
+    assert(t.view == 0);
     term_init(&t);
     feed("\033[2;4r\033[4;1Hbottom\n");
     assert(t.screen[2][0].ch == 'b');

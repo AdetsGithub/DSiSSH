@@ -97,7 +97,7 @@ static void status(void *ctx, const char *s) {
     consolePrintChar('\n');
     if (session_active)
         consolePrintString(
-            "SELECT: Ctrl+C  R:Esc\nY:Ctrl X:Alt L+Up/Down:scroll\nSTART: disconnect\n");
+            "A:Enter B:Esc R:Esc\nSELECT:Ctrl+C Y:Ctrl X:Alt\nL+Up/Down:scroll START:exit\n");
 }
 static void enqueue(const char *s, size_t n) {
     if (n <= sizeof queue - queued) {
@@ -138,23 +138,38 @@ static int tick(void *ctx) {
         enqueue("\003", 1);
         return 0;
     }
-    if (held & KEY_L) {
-        if (keys & KEY_UP)
-            term_scroll_view(&terminal, 8);
-        if (keys & KEY_DOWN)
-            term_scroll_view(&terminal, -8);
-        return 0;
+    if (keys & KEY_A) {
+        enqueue("\r", 1);
+        terminal.view = 0;
+        terminal.dirty = 1;
     }
-    if (keys & KEY_UP)
-        arrow('A');
-    if (keys & KEY_DOWN)
-        arrow('B');
-    if (keys & KEY_RIGHT)
-        arrow('C');
-    if (keys & KEY_LEFT)
-        arrow('D');
-    if (keys & KEY_R)
+    if (keys & (KEY_B | KEY_R)) {
         enqueue("\033", 1);
+        terminal.view = 0;
+        terminal.dirty = 1;
+    }
+    if (held & KEY_L) {
+        /* Accept either order of the chord, and touch arrows as well as
+         * the D-pad. Do not discard unrelated keys while L is held. */
+        unsigned scroll_keys = keys;
+        if (pressed & KEY_L)
+            scroll_keys |= held;
+        if ((scroll_keys & KEY_UP) || typed == DVK_UP)
+            term_scroll_view(&terminal, 8);
+        if ((scroll_keys & KEY_DOWN) || typed == DVK_DOWN)
+            term_scroll_view(&terminal, -8);
+        if (typed == DVK_UP || typed == DVK_DOWN || typed == DVK_LEFT || typed == DVK_RIGHT)
+            typed = 0;
+    } else {
+        if (keys & KEY_UP)
+            arrow('A');
+        if (keys & KEY_DOWN)
+            arrow('B');
+        if (keys & KEY_RIGHT)
+            arrow('C');
+        if (keys & KEY_LEFT)
+            arrow('D');
+    }
     int c = typed;
     if (c == DVK_UP)
         arrow('A');
@@ -204,7 +219,7 @@ static void output(void *ctx, const char *s, size_t n) {
 }
 static int prompt(const char *label, char *value, size_t size, int secret) {
     size_t len = strlen(value);
-    status(NULL, "Type using touch keyboard.\nEnter: accept  START: cancel");
+    status(NULL, "Type using touch keyboard.\nA/Enter: accept  B/START: cancel");
     for (;;) {
         term_init(&terminal);
         text(label);
@@ -219,7 +234,9 @@ static int prompt(const char *label, char *value, size_t size, int secret) {
         if (tick(NULL) < 0)
             return 0;
         int c = typed;
-        if (c == '\n' || c == '\r')
+        if ((pressed & KEY_B) || c == 27)
+            return 0;
+        if ((pressed & KEY_A) || c == '\n' || c == '\r')
             return 1;
         if (c == '\b' && len)
             value[--len] = 0;
@@ -1073,7 +1090,13 @@ int main(void) {
 #ifdef DSISSH_INPUT_PREVIEW
     status(NULL, "Connected. Input byte test");
     screen("Input byte test\r\nCtrl, then c: expect 03\r\nSELECT: expect 03\r\nHold Y, tap c: "
-           "expect 03\r\n\r\n");
+           "expect 03\r\nA: 0D  B/R: 1B\r\nL+Up/Down: local history\r\n\r\n");
+    for (int row = 0; row < 40; row++) {
+        char line[40];
+        snprintf(line, sizeof line, "History line %02d\r\n", row);
+        text(line);
+    }
+    text("A:0D B/R:1B SELECT:03\r\n");
     while (tick(NULL) >= 0) {
         char bytes[512];
         int n = input(NULL, bytes, sizeof bytes);

@@ -20,6 +20,8 @@ static void scroll(Terminal *t, int down) {
             t->history_next = (t->history_next + 1) % TERM_HISTORY;
             if (t->history_count < TERM_HISTORY)
                 t->history_count++;
+            if (t->view && t->view < t->history_count)
+                t->view++;
         }
         memmove(t->screen[a], t->screen[a + 1], (size_t)(b - a) * sizeof t->screen[0]);
         clear_cells(t, t->screen[b], TERM_COLS);
@@ -262,6 +264,7 @@ static void csi(Terminal *t, char cmd) {
                         t->x = t->main_x;
                         t->y = t->main_y;
                         t->alt = 0;
+                        t->view = 0;
                     }
                 }
             }
@@ -410,14 +413,15 @@ void term_feed(Terminal *t, const char *s, size_t len) {
     }
 }
 void term_scroll_view(Terminal *t, int delta) {
-    if (!t->alt)
-        t->view = clamp(t->view + delta, 0, t->history_count);
+    t->view = clamp(t->view + delta, 0, t->history_count);
     t->dirty = 1;
 }
 const Cell *term_row(const Terminal *t, int row) {
     int r = row - t->view;
     if (r >= 0)
-        return t->screen[r];
+        /* While browsing history in an alternate-screen app, show the
+         * saved main screen below its history, preserving the live app. */
+        return t->alt && t->view ? t->alternate[r] : t->screen[r];
     int h = (t->history_next + r + TERM_HISTORY) % TERM_HISTORY;
     return t->history[h];
 }

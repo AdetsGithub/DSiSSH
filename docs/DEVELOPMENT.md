@@ -48,7 +48,7 @@ The preview ROM is `.cache/ui-preview/DSiSSH.nds`. Each invocation replaces that
 | Mode | Purpose |
 | --- | --- |
 | `terminal` (default) | Terminal rendering and touch keyboard |
-| `input` | Outgoing input bytes; SELECT, touch Ctrl+C and Y+C should produce `03` |
+| `input` | Outgoing bytes: A produces `0D`, B/R `1B`, SELECT/touch Ctrl+C/Y+C `03`; seeded history exercises L + physical/touch Up/Down |
 | `form` | Saved-host chooser and manual input fields |
 | `config` | Synthetic nine-alias menu and identity picker |
 | `auth` | Distinct gateway/destination labels and masked credential prompts |
@@ -67,6 +67,7 @@ These scripts build the selected preview and use the `dsissh-emulator` Docker im
 
 | Command | Inspect under `local/` |
 | --- | --- |
+| `./scripts/test-input-preview.sh` | `input-bytes.png`, `input-history.png`, `input-live.png`, `input-reverse-chord.png`, `input-return.png` |
 | `./scripts/test-form-preview.sh` | `form-*.png` |
 | `./scripts/test-config-preview.sh` | `config-host-menu.png`, `config-key-menu.png`, `config-key-selected.png` |
 | `./scripts/test-auth-preview.sh` | `auth-*.png` |

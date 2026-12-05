@@ -21,9 +21,12 @@ The server must be reachable from the DSi's network, have SSH enabled, and permi
 | SELECT | Send Ctrl+C (`03`); keep SSH connected |
 | Hold Y while typing | Ctrl |
 | Hold X while typing | Alt |
-| R | Escape |
-| L + Up / Down | Scrollback |
+| A | Enter |
+| B (or R) | Escape |
+| Hold L + physical or touch Up / Down | Local scrollback (8 lines per step) |
 | START | Disconnect or cancel; exit at host list |
+
+In connection and password fields, **A** accepts and **B** cancels. Local scrollback shows earlier shell output, including while a full-screen app is open; it does not record the app’s alternate-screen contents. L + Down returns toward the live screen. Typing or pressing A/B/R returns to the live screen.
 
 For touch Ctrl+C, tap **Ctrl**, release it, then tap **c**. Holding physical **Y** while tapping **c** also works. SELECT sends one ETX byte per press regardless of sticky modifiers. The remote application decides how to handle Ctrl+C.
 
