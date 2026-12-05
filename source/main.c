@@ -1,11 +1,11 @@
+#include "build_info.h"
+#include "button_input.h"
+#include "selected_connect.h"
+#include "selected_network.h"
 #include "ssh_client.h"
 #include "ssh_config.h"
-#include "selected_network.h"
-#include "selected_connect.h"
 #include "startup_log.h"
 #include "terminal.h"
-#include "button_input.h"
-#include "build_info.h"
 #include <dswifi9.h>
 #include <fat.h>
 #include <nds.h>
@@ -431,7 +431,8 @@ static int sd_worker(void *unused) {
     return 0;
 }
 static int open_sd(void) {
-    screen("DSiSSH " DSISSH_BUILD "\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    screen("DSiSSH " DSISSH_BUILD
+           "\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
@@ -1073,8 +1074,64 @@ static void connect_config(const char *alias) {
     acknowledge(rc < 0 ? error : "Disconnected.\r\nA: choose another host");
 }
 
+#ifdef DSISSH_SCROLL_PREVIEW
+static void scroll_app_draw(int offset) {
+    for (int row = 0; row < TERM_ROWS; row++) {
+        char line[64];
+        snprintf(line, sizeof line, "\033[%d;1H\033[2KApp transcript line %03d", row + 1,
+                 100 - TERM_ROWS - offset + row);
+        text(line);
+    }
+}
+#endif
+
 int main(void) {
     init_ui();
+#ifdef DSISSH_SCROLL_PREVIEW
+    status(NULL, "Connected. Scroll regression");
+    for (int row = 0; row < 100; row++) {
+        char line[40];
+        snprintf(line, sizeof line, "Shell line %03d\r\n", row);
+        text(line);
+    }
+    int app = 0, offset = 0;
+    while (tick(NULL) >= 0) {
+        char bytes[512];
+        int n = input(NULL, bytes, sizeof bytes);
+        for (int i = 0; i < n;) {
+            if (bytes[i] == '\r') {
+                app = 1;
+                offset = 0;
+                text("\033[?1049h\033[?1007l\033[?1000h\033[?1002h\033[?1003h\033[?1006h");
+                scroll_app_draw(offset);
+                i++;
+            } else if (bytes[i] == 3 || (bytes[i] == 27 && n == 1)) {
+                app = 0;
+                text("\033[?1003l\033[?1002l\033[?1000l\033[?1006l\033[?1049l");
+                i++;
+            } else if (app && i + 11 <= n &&
+                       (!memcmp(bytes + i, "\033[<64;16;8M", 11) ||
+                        !memcmp(bytes + i, "\033[<65;16;8M", 11))) {
+                offset += bytes[i + 4] == '4' ? 1 : -1;
+                if (offset < 0)
+                    offset = 0;
+                if (offset > 100 - TERM_ROWS)
+                    offset = 100 - TERM_ROWS;
+                scroll_app_draw(offset);
+                i += 11;
+            } else {
+                text("\033[HUNEXPECTED REMOTE INPUT");
+                i++;
+            }
+        }
+        draw();
+        /* Deliberately service input only twice per second. The actual
+         * button sampler must retain short chords during this gap. */
+        for (int frame = 0; frame < 30; frame++)
+            cothread_yield_irq(IRQ_VBLANK);
+    }
+    return 0;
+#endif
 #ifdef DSISSH_RESTORE_PREVIEW
     screen("Terminal exit regression\r\n");
     for (int row = 9; row < 23; row++) {

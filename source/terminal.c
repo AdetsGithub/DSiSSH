@@ -441,8 +441,7 @@ size_t term_scroll_input(Terminal *t, int delta, char *out, size_t size) {
     if (t->mouse_sgr)
         snprintf(event, sizeof event, "\033[<%d;%d;%dM", delta > 0 ? 64 : 65, column, row);
     else
-        snprintf(event, sizeof event, "\033[M%c%c%c", delta > 0 ? 96 : 97,
-                 column + 32, row + 32);
+        snprintf(event, sizeof event, "\033[M%c%c%c", delta > 0 ? 96 : 97, column + 32, row + 32);
     size_t length = strlen(event), used = 0;
     int steps = clamp(delta, -TERM_ROWS, TERM_ROWS);
     if (steps < 0)

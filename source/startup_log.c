@@ -14,7 +14,9 @@ int startup_log_init(StartupLog *log, const char *path) {
         log->error = errno ? errno : EIO;
         return -1;
     }
-    int failed = fputs("DSiSSH " DSISSH_BUILD "; trace checkpoints are saved during connection attempts.\n", file) < 0;
+    int failed =
+        fputs("DSiSSH " DSISSH_BUILD "; trace checkpoints are saved during connection attempts.\n",
+              file) < 0;
     if (fclose(file))
         failed = 1;
     if (failed) {

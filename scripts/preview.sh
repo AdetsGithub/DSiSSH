@@ -12,6 +12,7 @@ case "${1:-terminal}" in
     auth) preview_define=-DDSISSH_AUTH_PREVIEW ;;
     config) preview_define=-DDSISSH_CONFIG_PREVIEW ;;
     input) preview_define=-DDSISSH_INPUT_PREVIEW ;;
+    scroll) preview_define=-DDSISSH_SCROLL_PREVIEW ;;
     form) preview_define=-DDSISSH_FORM_PREVIEW ;;
     terminal) preview_define=-DDSISSH_PREVIEW ;;
     wifi) preview_define=-DDSISSH_WIFI_PREVIEW ;;
@@ -19,6 +20,6 @@ case "${1:-terminal}" in
     dldi) preview_define=-DDSISSH_DLDI_PREVIEW ;;
     connect) preview_define=-DDSISSH_CONNECT_PREVIEW ;;
     net) preview_define=-DDSISSH_NET_PREVIEW ;;
-    *) echo "Usage: scripts/preview.sh [terminal|wifi|sd|dldi|net|connect|form|input|config|auth|restore]" >&2; exit 1 ;;
+    *) echo "Usage: scripts/preview.sh [terminal|wifi|sd|dldi|net|connect|form|input|scroll|config|auth|restore]" >&2; exit 1 ;;
 esac
 CFLAGS="$preview_define" make -B -f ../../Makefile -j4
