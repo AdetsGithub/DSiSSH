@@ -5,6 +5,7 @@
 #include "startup_log.h"
 #include "terminal.h"
 #include "button_input.h"
+#include "build_info.h"
 #include <dswifi9.h>
 #include <fat.h>
 #include <nds.h>
@@ -27,6 +28,7 @@ static char queue[512];
 static size_t queued;
 static int session_active;
 static unsigned keys, pressed, held, raw_buttons;
+static ButtonBuffer button_buffer;
 static uint32_t input_frames, button_events, touch_events;
 static int typed;
 static const char *data_dir = "sd:/DSiSSH";
@@ -75,7 +77,9 @@ static void draw(void) {
     }
     if (session_active) {
         char info[40];
-        if (!terminal.history_count)
+        if (terminal.mouse_modes)
+            snprintf(info, sizeof info, "%-31s", "Scroll: remote application");
+        else if (!terminal.history_count)
             snprintf(info, sizeof info, "%-31s", "No scrollback yet");
         else {
             char position[32];
@@ -107,7 +111,7 @@ static void status(void *ctx, const char *s) {
     consoleClear();
     /* Do not use stdio here. A worker can hold stdout/the libc lock while
      * waiting for hardware. Progress reporting must not wait for that lock. */
-    consolePrintString("DSiSSH\n");
+    consolePrintString("DSiSSH " DSISSH_BUILD "\n");
     consolePrintString(s);
     consolePrintChar('\n');
     if (session_active)
@@ -129,6 +133,9 @@ static void scroll_input(int delta) {
     size_t n = term_scroll_input(&terminal, delta, bytes, sizeof bytes);
     enqueue(bytes, n);
 }
+static void sample_buttons(void) {
+    button_input_sample(&button_buffer, ~REG_KEYINPUT);
+}
 static int tick(void *ctx) {
     (void)ctx;
     draw();
@@ -136,15 +143,15 @@ static int tick(void *ctx) {
     scanKeys();
     /* Snapshot input before any UI/library callback can change SDK latches.
      * ARM9 buttons are readable independently of ARM7 touch/FIFO delivery. */
-    static ButtonInput buttons;
-    unsigned physical_pressed;
-    raw_buttons = (~REG_KEYINPUT) & BUTTON_INPUT_MASK;
-    unsigned physical_keys = button_input_poll(&buttons, raw_buttons, &physical_pressed);
-    held = (keysHeld() & ~BUTTON_INPUT_MASK) | raw_buttons;
-    pressed = (keysDown() & ~BUTTON_INPUT_MASK) | physical_pressed;
+    int old_ime = enterCriticalSection();
+    ButtonEvent physical = button_input_take(&button_buffer);
+    raw_buttons = button_buffer.held;
+    leaveCriticalSection(old_ime);
+    held = (keysHeld() & ~BUTTON_INPUT_MASK) | physical.held;
+    pressed = (keysDown() & ~BUTTON_INPUT_MASK) | physical.pressed;
     /* SDK repeat state can lag the direct hardware snapshot. In particular,
      * stale A/B repeats must not reset a physical L+arrow scroll to live. */
-    keys = (keysDownRepeat() & ~BUTTON_INPUT_MASK) | physical_keys | pressed;
+    keys = (keysDownRepeat() & ~BUTTON_INPUT_MASK) | physical.keys | pressed;
     input_frames++;
     if (pressed & ~KEY_TOUCH)
         button_events++;
@@ -153,6 +160,20 @@ static int tick(void *ctx) {
         touch_events++;
     if (!session_active)
         return (pressed & KEY_START) ? -1 : 0;
+    /* Refresh even without terminal output so hardware input can be checked
+     * in an idle shell. No commands or credentials are displayed here. */
+    static unsigned shown_buttons = ~0u;
+    unsigned scroll_buttons = raw_buttons & (KEY_L | KEY_UP | KEY_DOWN);
+    if (shown_buttons != scroll_buttons) {
+        char info[40];
+        snprintf(info, sizeof info, "L:%-4s Up:%-4s Down:%-4s      ",
+                 raw_buttons & KEY_L ? "held" : "--", raw_buttons & KEY_UP ? "held" : "--",
+                 raw_buttons & KEY_DOWN ? "held" : "--");
+        consoleSelect(&lower);
+        consoleSetCursor(&lower, 0, 6);
+        consolePrintString(info);
+        shown_buttons = scroll_buttons;
+    }
     if (pressed & KEY_START)
         return -1;
     /* One press produces ETX even when the touch keyboard has a sticky Alt
@@ -376,6 +397,7 @@ static void init_ui(void) {
     keyboardModifierModeSet(KeyboardModifiersStickOnce);
     keyboardShow();
     keysSetRepeat(BUTTON_INPUT_DELAY, BUTTON_INPUT_REPEAT);
+    irqSet(IRQ_VBLANK, sample_buttons);
     irqEnable(IRQ_VBLANK);
     clock_init();
     term_init(&terminal);
@@ -409,7 +431,7 @@ static int sd_worker(void *unused) {
     return 0;
 }
 static int open_sd(void) {
-    screen("DSiSSH startup-11\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
+    screen("DSiSSH " DSISSH_BUILD "\r\n\r\nOpening SD filesystem...\r\nTouch keys echo below.\r\n\r\n");
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
@@ -1189,7 +1211,7 @@ int main(void) {
     wifi_start();
     return 0;
 #endif
-    screen("DSiSSH startup-11\r\nChecking launch mode...\r\n");
+    screen("DSiSSH " DSISSH_BUILD "\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
         acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
