@@ -451,6 +451,10 @@ size_t term_scroll_input(Terminal *t, int delta, char *out, size_t size) {
         memcpy(out + used, event, length);
         used += length;
     }
+    if (used) {
+        t->view = 0;
+        t->dirty = 1;
+    }
     return used;
 }
 const Cell *term_row(const Terminal *t, int row) {

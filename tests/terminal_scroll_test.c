@@ -47,6 +47,10 @@ int main(void) {
     wheel(-8, "\033[Ma0(");
     feed("\033[?1000l\033[?1006h");
     assert(term_scroll_input(&t, 8, out, sizeof out) == 0 && t.view == 8);
+    /* An app starting while local history is open must become visible when
+     * its wheel handler takes over the scrolling gesture. */
+    feed("\033[?1000h");
+    wheel(8, "\033[<64;16;8M");
     term_init(&t);
     assert(!t.mouse_modes && !t.mouse_sgr);
     puts("terminal scroll: shell history and application wheel routing passed");
