@@ -24,6 +24,12 @@ void button_input_sample(ButtonBuffer *buffer, unsigned held) {
      * those idle repeats queue ahead of the next arrow or exit button. */
     if (!keys || (keys == BUTTON_INPUT_L && !pressed))
         return;
+    if (!pressed && buffer->count) {
+        unsigned last = (buffer->next + buffer->count - 1) % BUTTON_INPUT_EVENTS;
+        if (!buffer->events[last].pressed && buffer->events[last].held == held &&
+            buffer->events[last].keys == keys)
+            return; /* A delayed UI needs one pending repeat, not a backlog. */
+    }
     if (buffer->count == BUTTON_INPUT_EVENTS) {
         /* Keep recent input if a long blocking operation fills the queue. */
         buffer->next = (buffer->next + 1) % BUTTON_INPUT_EVENTS;

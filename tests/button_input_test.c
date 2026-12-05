@@ -43,6 +43,8 @@ int main(void) {
     button_input_sample(&buffer, L | DOWN);
     for (int i = 0; i < BUTTON_INPUT_DELAY; i++)
         button_input_sample(&buffer, L | DOWN);
+    for (int i = 0; i < 120; i++)
+        button_input_sample(&buffer, L | DOWN);
     assert(buffer.count == 2);
     button_input_sample(&buffer, 0);
     event = button_input_take(&buffer);
