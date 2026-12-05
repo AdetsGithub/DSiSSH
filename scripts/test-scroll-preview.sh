@@ -27,7 +27,11 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entryp
    done
  }
  chord() { xdotool keydown q; sleep .05; xdotool keydown "$1"; sleep .12; xdotool keyup "$1"; xdotool keyup q; }
+ press() { xdotool keydown "$1"; sleep .12; xdotool keyup "$1"; }
+ touch() { xdotool mousemove "$1" "$2" mousedown 1; sleep .7; xdotool mouseup 1; }
  capture shell-live
+ xdotool keydown q; capture l-held
+ xdotool keyup q; capture l-released
  chord Up; capture shell-up
  chord Down; capture shell-down
  xdotool keydown x; sleep .12; xdotool keyup x
@@ -42,6 +46,16 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entryp
  xdotool keydown z; sleep .12; xdotool keyup z
  capture shell-restored
  chord Up; capture shell-restored-up
+ # The on-screen mode must scroll without any shoulder-button input.
+ chord Down; capture mode-shell-live
+ touch 280 356; capture mode-on
+ press Up; capture mode-shell-up
+ touch 423 484; capture mode-shell-down
+ press x; capture mode-app-live
+ press Up; capture mode-app-up
+ touch 423 484; capture mode-app-down
+ touch 280 356; capture mode-off
+ press Up; capture mode-off-arrow
  kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" || true
 '
-printf '%s\n' 'Inspect local/scroll-*.png: shell history, remote transcript movement, touch arrows and app cleanup.'
+printf '%s\n' 'Inspect local/scroll-*.png: L press/release, shell/app scrolling, touch mode without L and app cleanup.'

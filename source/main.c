@@ -29,6 +29,7 @@ static size_t queued;
 static int session_active;
 static int scroll_mode;
 static unsigned keys, pressed, held, raw_buttons;
+static unsigned shown_buttons = ~0u;
 static ButtonBuffer button_buffer;
 static uint32_t input_frames, button_events, touch_events;
 static int typed;
@@ -114,6 +115,7 @@ static void status(void *ctx, const char *s) {
     }
     consoleSelect(&lower);
     consoleClear();
+    shown_buttons = ~0u;
     /* Do not use stdio here. A worker can hold stdout/the libc lock while
      * waiting for hardware. Progress reporting must not wait for that lock. */
     consolePrintString("DSiSSH " DSISSH_BUILD "\n");
@@ -180,7 +182,6 @@ static int tick(void *ctx) {
     }
     /* Refresh even without terminal output so hardware input can be checked
      * in an idle shell. No commands or credentials are displayed here. */
-    static unsigned shown_buttons = ~0u;
     unsigned scroll_buttons = raw_buttons | ((sdk_held & BUTTON_INPUT_MASK) << 10);
     if (shown_buttons != scroll_buttons) {
         char info[40];
@@ -1144,6 +1145,12 @@ int main(void) {
                     offset = 100 - TERM_ROWS;
                 scroll_app_draw(offset);
                 i += 11;
+            } else if (i + 3 <= n && bytes[i] == 27 && bytes[i + 1] == '[' &&
+                       bytes[i + 2] >= 'A' && bytes[i + 2] <= 'D') {
+                char line[48];
+                snprintf(line, sizeof line, "\033[24;1H\033[2KRemote arrow: %c", bytes[i + 2]);
+                text(line);
+                i += 3;
             } else {
                 text("\033[HUNEXPECTED REMOTE INPUT");
                 i++;
