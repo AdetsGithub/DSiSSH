@@ -70,7 +70,7 @@ These scripts build the selected preview and use the `dsissh-emulator` Docker im
 | Command | Inspect under `local/` |
 | --- | --- |
 | `./scripts/test-input-preview.sh` | `input-bytes.png`, `input-history.png`, `input-live.png`, `input-reverse-chord.png`, `input-return.png`, `input-repeat.png`, `input-released.png`, `input-repeat-live.png` |
-| `./scripts/test-scroll-preview.sh` | `scroll-shell-{live,up,down}.png`, `scroll-app-{live,up,down,touch-up}.png`, `scroll-shell-restored{,-up}.png` |
+| `./scripts/test-scroll-preview.sh` | `scroll-shell-{live,up,down}.png`, `scroll-l-{held,released}.png`, `scroll-app-{live,up,down,touch-up}.png`, `scroll-shell-restored{,-up}.png`, `scroll-mode-*.png` |
 | `./scripts/test-form-preview.sh` | `form-*.png` |
 | `./scripts/test-config-preview.sh` | `config-host-menu.png`, `config-key-menu.png`, `config-key-selected.png` |
 | `./scripts/test-auth-preview.sh` | `auth-*.png` |
@@ -83,7 +83,9 @@ The storage comparison injects a legacy DLDI driver that disables interrupts dur
 
 The connection preview checks button feedback, touch echo, timeout, retry and cancellation. Production retains its real driver calls and 45-second association deadline. The restoration preview replays terminal cleanup and a keyboard-protocol pop; the shell should remain below retained application output, with the cleared area below it blank. Native tests also check fragmented controls, unprefixed cursor save/restore, horizontal bounds and alternate-screen restoration.
 
-The scroll preview deliberately services the UI only twice a second. Short L + D-pad chords must survive those gaps, with the modifier state recorded by the VBlank sampler. Its simulated remote app consumes the same SGR wheel reports requested by Codex (`1000`/`1002`/`1003` mouse capture plus `1006` SGR encoding). Native scroll tests verify complete legacy/SGR reports, direction, bounded buffers, fragmented cleanup and shell-history routing. The preview is a protocol fixture, not a running authenticated Codex session. Production's bottom status row reports physical L/Up/Down; `L:--` while the shoulder is held means the hardware signal has not reached the sampler.
+The scroll preview deliberately services the UI only twice a second. Short L + D-pad chords must survive those gaps, with the modifier state recorded by the VBlank sampler. Its simulated remote app consumes the same SGR wheel reports requested by Codex (`1000`/`1002`/`1003` mouse capture plus `1006` SGR encoding). It also checks L press/release and scrolling with the on-screen toggle, without any L press. Native tests cover missed interrupt transitions, complete legacy/SGR reports, direction, bounded buffers, fragmented cleanup and shell-history routing. The preview is a protocol fixture, not a running authenticated Codex session.
+
+Production reads live ARM9 buttons on every UI tick as well as sampling in VBlank. Historical modifiers qualify only their physical event; touch input uses the live modifier. The bottom status row shows physical L/Up/Down plus direct/SDK held masks in hexadecimal (`000/000` when nothing is pressed, `200/200` for L alone). The on-screen toggle never changes the physical indicator. If both masks still lack bit `200` while L is held, the physical L signal is absent from both readings; do not invert or fabricate that signal in software. The touch toggle at bottom-screen y=48..63 enables scrolling independently.
 
 ## Hardware verification
 

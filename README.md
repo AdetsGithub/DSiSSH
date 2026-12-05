@@ -26,11 +26,12 @@ The server must be reachable from the DSi's network, have SSH enabled, and permi
 | A | Enter |
 | B (or R) | Escape |
 | Hold left shoulder L + physical or touch Up / Down | Scroll 8 lines; hold D-pad to repeat |
+| Tap Scroll ON/OFF above the keyboard | Toggle scrolling with arrows, without holding L |
 | START | Disconnect or cancel; exit at host list |
 
 In connection and password fields, **A** accepts and **B** cancels. In the shell, L + Up browses local output history and L + Down returns toward the live screen. Typing or pressing A/B/R returns to the live screen. When an application requests mouse capture (including Codex CLI's full-screen transcript), the same chord sends wheel events so the application scrolls its own content. Other alternate-screen apps can browse earlier shell history; their alternate-screen contents are not recorded locally.
 
-The lower screen shows `History: offset/available lines`, `No scrollback yet`, or `Scroll: remote application`. The last status row shows whether physical L/Up/Down are held, even in an idle shell. Output above reserved footer rows is retained too. To check, run `seq 1 100` in the shell, then hold the left shoulder button and press Up; Down returns toward offset 0. Physical button events are sampled every VBlank and buffered across busy SSH/UI work.
+The lower screen shows `History: offset/available lines`, `No scrollback yet`, or `Scroll: remote application`. Tap **Scroll OFF** to turn scrolling on, then use the D-pad or touch arrows; tap again to restore ordinary arrows. This works even when the L shoulder button is not detected. The last status row shows the live L/Up/Down states. Output above reserved footer rows is retained too. To check, run `seq 1 100` in the shell, enable scrolling, then press Up; Down returns toward offset 0. Physical button events are sampled every VBlank and buffered across busy SSH/UI work.
 
 For touch Ctrl+C, tap **Ctrl**, release it, then tap **c**. Holding physical **Y** while tapping **c** also works. SELECT sends one ETX byte per press regardless of sticky modifiers. The remote application decides how to handle Ctrl+C.
 
@@ -126,7 +127,7 @@ Coverage includes terminal parsing and cursor restoration, storage recovery, sta
 
 See [development and emulator checks](docs/DEVELOPMENT.md) for the preview modes, screenshot scripts and source map. Emulator checks exercise actual UI code but cannot verify DSi SD/radio connectivity.
 
-On the tested physical console, direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump have been confirmed. The current application identifies itself as **startup-12**. Physical testing of startup-11 still found L + Up/Down ineffective in both the shell and Codex CLI. Startup-12 buffers physical chords across busy frames and routes scrolling to applications requesting mouse capture. Native and emulator regressions cover these changes; physical retesting remains pending. Application-exit display restoration and Ctrl+C also have native/emulator coverage, with the original running Codex session not reproduced.
+On the tested physical console, direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump have been confirmed. The current application identifies itself as **startup-13**. Physical testing of startup-12 found that the L indicator remained `--` even while L was pressed, so the scroll chord was never activated. Startup-13 reads live hardware state directly, reconciles missed transitions, and adds an on-screen Scroll toggle independent of the shoulder button. Native and emulator regressions cover scrolling; physical retesting remains pending. Application-exit display restoration and Ctrl+C also have native/emulator coverage, with the original running Codex session not reproduced.
 
 For hardware acceptance after changes, launch on the DSi, acquire an IP, log in, type commands, test SELECT/Ctrl+C and arrows, run `nano` and `tmux`, exit back to the shell and reconnect. Build and native integration success alone do not establish these hardware results.
 
