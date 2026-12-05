@@ -20,7 +20,9 @@ void button_input_sample(ButtonBuffer *buffer, unsigned held) {
     held &= BUTTON_INPUT_MASK;
     unsigned keys = button_input_poll(&buffer->input, held, &pressed);
     buffer->held = held;
-    if (!keys)
+    /* Holding the scroll modifier alone has no repeat action. Do not let
+     * those idle repeats queue ahead of the next arrow or exit button. */
+    if (!keys || (keys == BUTTON_INPUT_L && !pressed))
         return;
     if (buffer->count == BUTTON_INPUT_EVENTS) {
         /* Keep recent input if a long blocking operation fills the queue. */

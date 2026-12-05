@@ -5,6 +5,7 @@
 #define BUTTON_INPUT_MASK 0x3ffu
 #define BUTTON_INPUT_DELAY 25
 #define BUTTON_INPUT_REPEAT 5
+#define BUTTON_INPUT_L (1u << 9)
 
 typedef struct {
     unsigned previous;

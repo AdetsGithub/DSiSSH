@@ -60,6 +60,10 @@ int main(void) {
         assert(event.keys == UP && event.held == UP && event.pressed == UP);
     }
     assert(!buffer.count && !button_input_take(&buffer).keys);
+    button_input_sample(&buffer, L);
+    for (int i = 0; i < 120; i++)
+        button_input_sample(&buffer, L);
+    assert(buffer.count == 1); /* No backlog from holding L alone. */
     puts("button input: physical presses, chords, repeat and release passed");
     return 0;
 }
