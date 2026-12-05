@@ -66,6 +66,23 @@ int main(void) {
     for (int i = 0; i < 120; i++)
         button_input_sample(&buffer, L);
     assert(buffer.count == 1); /* No backlog from holding L alone. */
+    /* A missed interrupt must not leave the live indicator stuck on L.
+     * Historical modifier bits remain attached only to their own events. */
+    button_input_refresh(&buffer, 0);
+    assert(buffer.held == 0);
+    event = button_input_take(&buffer);
+    assert(event.held == L && event.pressed == L);
+    event = button_input_take(&buffer);
+    assert(!event.held && !event.keys && !event.pressed);
+    /* Fresh press/release transitions still work without interrupt samples. */
+    button_input_refresh(&buffer, UP);
+    for (int i = 0; i < 120; i++)
+        button_input_refresh(&buffer, UP);
+    assert(buffer.count == 1);
+    button_input_refresh(&buffer, 0);
+    event = button_input_take(&buffer);
+    assert(event.held == UP && event.keys == UP && event.pressed == UP);
+    assert(!buffer.held && !button_input_take(&buffer).held);
     puts("button input: physical presses, chords, repeat and release passed");
     return 0;
 }

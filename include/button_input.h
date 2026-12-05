@@ -27,5 +27,6 @@ typedef struct {
 /* Sample from VBlank; take under a critical section in the UI thread. Each
  * event keeps its modifier state even if the buttons are released meanwhile. */
 void button_input_sample(ButtonBuffer *buffer, unsigned held);
+void button_input_refresh(ButtonBuffer *buffer, unsigned held);
 ButtonEvent button_input_take(ButtonBuffer *buffer);
 #endif

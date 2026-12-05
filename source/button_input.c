@@ -40,6 +40,14 @@ void button_input_sample(ButtonBuffer *buffer, unsigned held) {
     buffer->count++;
 }
 
+void button_input_refresh(ButtonBuffer *buffer, unsigned held) {
+    held &= BUTTON_INPUT_MASK;
+    /* Reconcile live transitions even if another SDK component has replaced
+     * the VBlank callback. Unchanged reads must not advance repeat timing. */
+    if (held != buffer->held)
+        button_input_sample(buffer, held);
+}
+
 ButtonEvent button_input_take(ButtonBuffer *buffer) {
     if (!buffer->count)
         return (ButtonEvent){buffer->held, 0, 0};
