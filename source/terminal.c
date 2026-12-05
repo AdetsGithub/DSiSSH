@@ -436,11 +436,13 @@ size_t term_scroll_input(Terminal *t, int delta, char *out, size_t size) {
     }
     /* Report the wheel over the transcript, away from a bottom composer.
      * Wheel events have no matching button-release report. */
-    const char *event;
+    char event[32];
+    int column = TERM_COLS / 2, row = TERM_ROWS / 3;
     if (t->mouse_sgr)
-        event = delta > 0 ? "\033[<64;1;1M" : "\033[<65;1;1M";
+        snprintf(event, sizeof event, "\033[<%d;%d;%dM", delta > 0 ? 64 : 65, column, row);
     else
-        event = delta > 0 ? "\033[M`!!" : "\033[Ma!!";
+        snprintf(event, sizeof event, "\033[M%c%c%c", delta > 0 ? 96 : 97,
+                 column + 32, row + 32);
     size_t length = strlen(event), used = 0;
     int steps = clamp(delta, -TERM_ROWS, TERM_ROWS);
     if (steps < 0)

@@ -27,12 +27,12 @@ int main(void) {
      * The remote app redraws its own transcript; shell history must not move. */
     feed("\033[?1049h\033[?1007l\033[?1000h\033[?1002h\033[?1003h\033[?1006h");
     assert(t.alt && t.mouse_modes && t.mouse_sgr);
-    wheel(8, "\033[<64;1;1M");
-    wheel(-8, "\033[<65;1;1M");
+    wheel(8, "\033[<64;16;8M");
+    wheel(-8, "\033[<65;16;8M");
     /* A short buffer holds complete reports only. */
     memset(out, 'X', sizeof out);
-    assert(term_scroll_input(&t, 8, out, 11) == 10);
-    assert(out[10] == 'X');
+    assert(term_scroll_input(&t, 8, out, 12) == 11);
+    assert(out[11] == 'X');
     assert(term_scroll_input(&t, 8, out, 0) == 0);
     /* Cleanup can be fragmented over SSH packets. All capture modes must
      * be disabled before returning to local shell scrollback. */
@@ -43,8 +43,8 @@ int main(void) {
     term_scroll_view(&t, -8);
     /* Legacy mouse reporting is six bytes per event and needs no release. */
     feed("\033[?1000h");
-    wheel(8, "\033[M`!!");
-    wheel(-8, "\033[Ma!!");
+    wheel(8, "\033[M`0(");
+    wheel(-8, "\033[Ma0(");
     feed("\033[?1000l\033[?1006h");
     assert(term_scroll_input(&t, 8, out, sizeof out) == 0 && t.view == 8);
     term_init(&t);
