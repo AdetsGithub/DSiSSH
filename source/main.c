@@ -1,5 +1,6 @@
 #include "ssh_client.h"
 #include "ssh_config.h"
+#include "selected_network.h"
 #include "startup_log.h"
 #include "terminal.h"
 #include <dswifi9.h>
@@ -12,6 +13,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
+static WifiProfile selected_network;
+static int have_selected_network, use_selected_network;
 static Terminal terminal;
 static PrintConsole lower;
 static Keyboard *keyboard;
@@ -358,6 +361,8 @@ static int sd_worker(void *unused) {
         sd_ok = stat(data_dir, &st) == 0 && S_ISDIR(st.st_mode);
         if (sd_ok)
             sd_flags = sdmmc_GetDiskStatus();
+        if (sd_ok)
+            have_selected_network = !wn_read_selection("sd:/DSiWiFi/selected-network.conf", &selected_network);
     }
     sd_done = 1;
     return 0;
@@ -556,7 +561,21 @@ static int connection_worker(void *unused) {
     (void)unused;
     connection_call = 1;
 #ifndef DSISSH_CONNECT_PREVIEW
-    Wifi_AutoConnect();
+    if (use_selected_network) {
+        Wifi_AccessPoint ap = {0};
+        ap.ssid_len = selected_network.ssid_len;
+        memcpy(ap.ssid, selected_network.ssid, ap.ssid_len);
+        Wifi_SetIP(0, 0, 0, 0, 0);
+        int result = Wifi_ConnectSecureAP(&ap,
+            selected_network.secure ? selected_network.key : NULL,
+            strlen(selected_network.key));
+        if (result) {
+            connection_result = -1;
+            connection_done = 1;
+            return 0;
+        }
+    } else
+        Wifi_AutoConnect();
 #endif
     while (!connection_cancel) {
         connection_call = 2;
@@ -777,6 +796,7 @@ static int wifi_start(void) {
                  wifi_trace.error, strerror(wifi_trace.error), sd_flags);
         acknowledge(error);
     }
+    use_selected_network = have_selected_network && dsi_radio;
     wifi_init_flags = dsi_radio ? WIFI_ATTEMPT_DSI_MODE : WIFI_DS_MODE_ONLY;
     wifi_log(dsi_radio ? "Radio: DSi/WPA2" : "Radio: DS-compatible");
     screen("Wi-Fi stage 1/2\r\nInitializing Wi-Fi hardware...\r\n\r\nA counter should keep "
@@ -832,7 +852,7 @@ static int wifi_start(void) {
     snprintf(message, sizeof message, "Hardware ready; saved profiles: %d", profiles);
     wifi_log(message);
     poll_checkpoint(1);
-    if (profiles <= 0) {
+    if (profiles <= 0 && !use_selected_network) {
         acknowledge("No saved Wi-Fi profiles found.\r\n\r\nConfigure a connection in\r\nDSi System "
                     "Settings. Unlaunch\r\nWi-Fi boot is a separate stack.\r\n\r\nLog: "
                     "DSiSSH/wifi-startup.log");
@@ -842,8 +862,15 @@ static int wifi_start(void) {
         int result = connect_saved(profiles);
         if (result >= 0)
             return result;
+        if (use_selected_network) {
+            use_selected_network = 0;
+            wifi_log("DSiWiFi selection failed; trying firmware profiles");
+            if (profiles > 0)
+                continue;
+        }
         if (!connection_retry())
             return 0;
+        use_selected_network = have_selected_network && dsi_radio;
     }
 }
 
