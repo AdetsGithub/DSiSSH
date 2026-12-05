@@ -12,4 +12,19 @@ typedef struct {
 } ButtonInput;
 
 unsigned button_input_poll(ButtonInput *input, unsigned held, unsigned *pressed);
+
+#define BUTTON_INPUT_EVENTS 32
+typedef struct {
+    unsigned held, pressed, keys;
+} ButtonEvent;
+typedef struct {
+    ButtonInput input;
+    volatile ButtonEvent events[BUTTON_INPUT_EVENTS];
+    volatile unsigned held, next, count;
+} ButtonBuffer;
+
+/* Sample from VBlank; take under a critical section in the UI thread. Each
+ * event keeps its modifier state even if the buttons are released meanwhile. */
+void button_input_sample(ButtonBuffer *buffer, unsigned held);
+ButtonEvent button_input_take(ButtonBuffer *buffer);
 #endif

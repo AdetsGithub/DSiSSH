@@ -27,6 +27,39 @@ int main(void) {
     assert(input.previous == (L | UP));
     /* Extended buttons continue to use SDK input, never this repeat state. */
     assert(button_input_poll(&input, 1u << 12, &pressed) == 0 && !pressed);
+    /* Busy SSH/rendering code can miss an entire chord between UI ticks.
+     * VBlank captures it with the L state from the time of the arrow press. */
+    ButtonBuffer buffer = {0};
+    button_input_sample(&buffer, L);
+    button_input_sample(&buffer, L | UP);
+    button_input_sample(&buffer, 0);
+    ButtonEvent event = button_input_take(&buffer);
+    assert(event.held == L && event.pressed == L && event.keys == L);
+    event = button_input_take(&buffer);
+    assert(event.held == (L | UP) && event.pressed == UP && event.keys == UP);
+    event = button_input_take(&buffer);
+    assert(!event.held && !event.pressed && !event.keys);
+    /* Repeat timing depends on VBlanks, not how often the SSH loop runs. */
+    button_input_sample(&buffer, L | DOWN);
+    for (int i = 0; i < BUTTON_INPUT_DELAY; i++)
+        button_input_sample(&buffer, L | DOWN);
+    assert(buffer.count == 2);
+    button_input_sample(&buffer, 0);
+    event = button_input_take(&buffer);
+    assert(event.keys == (L | DOWN) && event.pressed == (L | DOWN));
+    event = button_input_take(&buffer);
+    assert(event.keys == (L | DOWN) && !event.pressed && event.held == (L | DOWN));
+    /* Overflow stays bounded and retains the most recent press. */
+    for (int i = 0; i < BUTTON_INPUT_EVENTS + 4; i++) {
+        button_input_sample(&buffer, UP);
+        button_input_sample(&buffer, 0);
+    }
+    assert(buffer.count == BUTTON_INPUT_EVENTS);
+    for (int i = 0; i < BUTTON_INPUT_EVENTS; i++) {
+        event = button_input_take(&buffer);
+        assert(event.keys == UP && event.held == UP && event.pressed == UP);
+    }
+    assert(!buffer.count && !button_input_take(&buffer).keys);
     puts("button input: physical presses, chords, repeat and release passed");
     return 0;
 }

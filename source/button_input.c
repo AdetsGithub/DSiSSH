@@ -14,3 +14,29 @@ unsigned button_input_poll(ButtonInput *input, unsigned held, unsigned *pressed)
     }
     return 0;
 }
+
+void button_input_sample(ButtonBuffer *buffer, unsigned held) {
+    unsigned pressed;
+    held &= BUTTON_INPUT_MASK;
+    unsigned keys = button_input_poll(&buffer->input, held, &pressed);
+    buffer->held = held;
+    if (!keys)
+        return;
+    if (buffer->count == BUTTON_INPUT_EVENTS) {
+        /* Keep recent input if a long blocking operation fills the queue. */
+        buffer->next = (buffer->next + 1) % BUTTON_INPUT_EVENTS;
+        buffer->count--;
+    }
+    unsigned index = (buffer->next + buffer->count) % BUTTON_INPUT_EVENTS;
+    buffer->events[index] = (ButtonEvent){held, pressed, keys};
+    buffer->count++;
+}
+
+ButtonEvent button_input_take(ButtonBuffer *buffer) {
+    if (!buffer->count)
+        return (ButtonEvent){buffer->held, 0, 0};
+    ButtonEvent event = buffer->events[buffer->next];
+    buffer->next = (buffer->next + 1) % BUTTON_INPUT_EVENTS;
+    buffer->count--;
+    return event;
+}
