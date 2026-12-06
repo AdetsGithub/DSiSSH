@@ -38,23 +38,18 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entryp
  capture app-live
  chord Up; capture app-up
  chord Down; capture app-down
- # Keep the stylus down across a slow UI tick. L is the shoulder button.
- xdotool keydown q; sleep 1
- xdotool mousemove 423 468 mousedown 1; sleep .7; xdotool mouseup 1
- xdotool keyup q
- capture app-touch-up
  xdotool keydown z; sleep .12; xdotool keyup z
  capture shell-restored
  chord Up; capture shell-restored-up
  # The on-screen mode must scroll without any shoulder-button input.
  chord Down; capture mode-shell-live
- touch 280 356; capture mode-on
+ touch 280 316; capture mode-on
  press Up; capture mode-shell-up
- touch 423 484; capture mode-shell-down
+ press Down; capture mode-shell-down
  press x; capture mode-app-live
  press Up; capture mode-app-up
- touch 423 484; capture mode-app-down
- touch 280 356; capture mode-off
+ press Down; capture mode-app-down
+ touch 280 316; capture mode-off
  press Up; capture mode-off-arrow
  kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" || true
 '

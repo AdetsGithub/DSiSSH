@@ -11,11 +11,11 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entryp
  sleep 1
  /usr/games/desmume-cli --disable-sound --num-cores=1 /work/.cache/ui-preview/DSiSSH.nds > /work/local/config-emulator.log 2>&1 & emulator_pid=$!
  sleep 3; scrot -o /work/local/config-host-menu.png
- xdotool mousemove 425 452 mousedown 1; sleep .3; xdotool mouseup 1
+ xdotool mousemove 416 472 mousedown 1; sleep .3; xdotool mouseup 1
  sleep 1; scrot -o /work/local/config-key-menu.png
- xdotool mousemove 422 484 mousedown 1; sleep .3; xdotool mouseup 1
+ xdotool keydown Down; sleep .15; xdotool keyup Down
  sleep .3
- xdotool mousemove 425 452 mousedown 1; sleep .3; xdotool mouseup 1
+ xdotool mousemove 416 472 mousedown 1; sleep .3; xdotool mouseup 1
  sleep 1; scrot -o /work/local/config-key-selected.png
  kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" || true
 '

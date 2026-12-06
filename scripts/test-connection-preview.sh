@@ -13,7 +13,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entryp
  /usr/games/desmume-cli --disable-sound --num-cores=1 /work/.cache/ui-preview/DSiSSH.nds > /work/local/connect-emulator.log 2>&1 & emulator_pid=$!
  sleep 2
  xdotool keydown x; sleep .4; scrot /work/local/connect-button.png; xdotool keyup x
- xdotool mousemove 240 452 mousedown 1; sleep .15; xdotool mouseup 1
+ xdotool mousemove 204 392 mousedown 1; sleep .15; xdotool mouseup 1
  sleep 1; scrot /work/local/connect-touch.png
  sleep 8; scrot /work/local/connect-timeout.png
  xdotool keydown x; sleep 1; xdotool keyup x

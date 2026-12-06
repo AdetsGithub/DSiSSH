@@ -40,6 +40,14 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entryp
  sleep .4; scrot -o /work/local/input-x-history.png
  press Down; press s; press Up
  sleep .4; scrot -o /work/local/input-x-off-arrow.png
+ # Large touch keys: q, Shift+q, Ctrl+c, 123 then 1, Space, Enter.
+ touch() { xdotool mousemove "$1" "$2" mousedown 1; sleep .15; xdotool mouseup 1; sleep .15; }
+ touch 204 352; touch 204 432; touch 204 352
+ touch 208 472; touch 281 432
+ touch 272 472; touch 204 352
+ sleep .4; scrot -o /work/local/input-touch-symbols.png
+ touch 352 472; touch 416 472
+ sleep .4; scrot -o /work/local/input-touch-bytes.png
  kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" || true
 '
 printf '%s\n' 'Inspect local/input-*.png: bytes 0D 1B 1B, Y sends 09, X toggles once per press, history movement, repeat/release, return to ordinary arrows.'

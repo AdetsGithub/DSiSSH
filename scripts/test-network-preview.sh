@@ -21,7 +21,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entryp
    if [ "$variant" = control ]; then rom=/work/.cache/net-control/DSiSSH.nds; else rom=/work/.cache/net-fixed.nds; fi
    /usr/games/desmume-cli --disable-sound --num-cores=1 "$rom" > "/work/local/net-$variant-emulator.log" 2>&1 & emulator_pid=$!
    sleep 5
-   xdotool mousemove 240 452 mousedown 1; sleep 0.15; xdotool mouseup 1; sleep 1
+   xdotool mousemove 204 392 mousedown 1; sleep 0.15; xdotool mouseup 1; sleep 1
    scrot "/work/local/net-$variant.png"
    if [ "$variant" = fixed ]; then sleep 6; scrot /work/local/net-deadline.png; fi
    kill "$emulator_pid"; wait "$emulator_pid" || true
