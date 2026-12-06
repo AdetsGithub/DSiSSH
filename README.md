@@ -38,6 +38,8 @@ The compact strip above the keyboard shows the history position (or `Remote appl
 
 For touch Ctrl+C, tap **Ctrl**, release it, then tap **c**. Holding physical **Y** while tapping **c** also works. SELECT sends one ETX byte per press regardless of sticky modifiers. The remote application decides how to handle Ctrl+C.
 
+The static dark theme uses a soft ANSI palette with cyan headings and status text, teal menu selections, amber server-trust headings and red error messages. Keyboard labels stay light on dark keys; latched modifiers are teal and pressed keys amber. The scrolling indicator turns green when enabled. Labels and selection markers remain visible alongside the colours. Remote prompts and application colours are controlled by the server.
+
 The terminal is 32 columns by 24 rows, with a VT100 subset, 16 colours, alternate screen, scrolling regions, cursor queries and 256 lines of scrollback. UTF-8 box drawing is approximated with ASCII; other Unicode becomes `?`. There is one active terminal session, no SFTP and no onboard VPN. DNS resolution and individual cryptographic operations can pause input briefly.
 
 ## Keys and server identity

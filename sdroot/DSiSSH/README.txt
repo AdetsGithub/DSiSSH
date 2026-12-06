@@ -51,6 +51,12 @@ In connection/password fields: A accepts, B cancels
 For touch Ctrl+C, tap Ctl, release, then tap c. Y plus touch c also works.
 The remote application decides how to handle Ctrl+C.
 
+The static dark theme keeps the full 32x24 terminal. Cyan marks headings and
+status text; teal highlights menu selections and latched keyboard modifiers.
+Pressed keys are amber; Scroll ON is green. Server-trust headings are amber
+and error messages red. Text labels and selection markers accompany colours.
+Remote prompts and application colours are controlled by the server.
+
 Host identity
 -------------
 Compare the SHA-256 fingerprint with one independently obtained from the server.
