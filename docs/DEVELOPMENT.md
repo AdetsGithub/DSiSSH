@@ -11,7 +11,8 @@ These are my notes for building, testing and debugging DSiSSH. The [README](../R
 | `source/button_input.c` | VBlank button sampling, modifier-preserving event queue and repeat timing |
 | `source/ssh_client.c` | SSH transport, trust, authentication, tunnels and terminal session |
 | `source/ssh_config.c` | Supported OpenSSH config subset, alias routing and identity paths |
-| `source/ed25519_key.c` | Unencrypted OpenSSH Ed25519 identity loader and signing adapter |
+| `source/ed25519_key.c` | OpenSSH Ed25519 loader, encrypted-key decryption and signing adapter |
+| `source/openssh_bcrypt.c` | Cancellable OpenSSH bcrypt KDF using pinned libssh2 Blowfish and Monocypher SHA-512 |
 | `source/terminal.c` | Terminal parser, screen state and scrollback |
 | `source/profiles.c`, `source/storage.c` | Profiles and recoverable FAT-style file replacement |
 | `source/startup_log.c` | Bounded startup trace and checkpoint storage |
@@ -36,7 +37,7 @@ Native tests use the pinned Mbed TLS 3.6.4 source and target configuration, with
 
 The tests cover the terminal, button repeat, touch keyboard, profiles, storage, startup logging, SSH config, Ed25519 and import fixtures. ASan and UBSan run where configured. Storage tests simulate FAT rename restrictions and interrupted writes; import fixtures check that source files survive, trust is merged and local profiles and recovery copies are cleaned up.
 
-The OpenSSH integration tests exercise password, ECDSA, encrypted RSA and Ed25519 login, multiple identities, and password fallback on direct and jump connections. They also check per-hop credentials, keyboard-interactive login, host-key fingerprints, changed-key rejection, stdout/stderr, PTY size and input, Ctrl+C, refusal, cancellation and timeouts.
+The OpenSSH integration tests exercise password, ECDSA, encrypted RSA and encrypted/unencrypted Ed25519 login, multiple identities, and password fallback on direct and jump connections. They also check encrypted jump identities, wrong passphrases, cancelled unlocks, per-hop credentials, keyboard-interactive login, host-key fingerprints, changed-key rejection, stdout/stderr, PTY size and input, Ctrl+C, refusal, cancellation and timeouts.
 
 ## Preview builds
 

@@ -68,8 +68,11 @@ Resolve changed keys independently before editing DSiSSH/known_hosts.
 Private keys and authentication
 -------------------------------
 Manual connections support RSA/ECDSA PEM keys (including encrypted RSA PEM) and
-unencrypted OpenSSH Ed25519 keys. Keep each .pub companion beside its key.
-Encrypted OpenSSH keys and security-token keys are unsupported.
+OpenSSH Ed25519 keys, with or without a passphrase. Keep each .pub companion
+beside its key. Encrypted Ed25519 keys support bcrypt with AES-256-CTR (the
+ssh-keygen default) or AES-256-CBC. Other key-file ciphers and security-token
+keys are unsupported. bcrypt supports 1-1024 salt bytes and 1-1024 rounds;
+high round counts may unlock slowly. START can cancel between bcrypt rounds.
 For example, create a dedicated passphrase-protected key on your computer:
   ssh-keygen -t rsa -b 3072 -m PEM -f dsi_rsa
 Install dsi_rsa.pub in the server account's authorized_keys through a trusted
@@ -80,8 +83,18 @@ The SD card does not provide filesystem permissions for private keys.
 Imported SSH setup
 ------------------
 Select a config alias from the host menu. Imported config, private/public keys
-and original known_hosts are in DSiSSH/ssh/. The deployment importer currently
-accepts only unencrypted OpenSSH Ed25519 key pairs.
+and original known_hosts are in DSiSSH/ssh/. The deployment importer accepts
+OpenSSH Ed25519 key pairs, encrypted or unencrypted. Encrypted source files
+stay encrypted on the card; the computer never needs the passphrase.
+After each hop's host-key check, an encrypted identity asks for its passphrase.
+The masked prompt names the host, user and key, with up to three retries.
+Each hop unlocks independently. START cancels. Decryption happens only in RAM;
+passphrases, derived keys and signing secrets are wiped after use and not saved.
+
+After adding passphrases on your computer, deploy the updated ROM and re-import
+from ~/.dsi-ssh to replace the SD copies. Updating only the ROM leaves old keys
+unchanged. Remove separate old plaintext copies; deletion on flash does not
+guarantee forensic erasure. Build/import commands are in the repository README.
 Explicit IdentityFile and IdentitiesOnly rules are honored; without IdentityFile,
 choose an imported key from the picker. ~/.ssh/KEY_NAME maps to this directory.
 

@@ -44,7 +44,9 @@ The terminal is 32 columns by 24 rows, with a VT100 subset, 16 colours, alternat
 
 ## Keys and server identity
 
-Manual connections support **RSA/ECDSA PEM identities** (including encrypted RSA PEM) and **unencrypted Ed25519 identities in OpenSSH format**. Keep the `.pub` companion alongside each identity. Ed25519 signing uses pinned Monocypher 4.0.3 through libssh2's public signing callback; original keys are not converted. Encrypted OpenSSH identities and security-token keys are unsupported.
+Manual connections support **RSA/ECDSA PEM identities** (including encrypted RSA PEM) and **OpenSSH Ed25519 identities, with or without a passphrase**. Keep the `.pub` companion alongside each identity. Encrypted Ed25519 keys use OpenSSH's bcrypt KDF with AES-256-CTR (the `ssh-keygen` default) or AES-256-CBC; other key-file ciphers and security-token keys are unsupported. bcrypt salts are bounded to 1–1024 bytes and rounds to 1–1024; a high round count can make unlocking slow on the DSi. Ed25519 signing uses pinned Monocypher 4.0.3 through libssh2's public signing callback; original keys are not converted.
+
+Imported aliases prompt for each encrypted identity's passphrase after checking that hop's server host key. The prompt identifies the host, user and key filename; entry is masked, with up to three retries and START to cancel. Each hop unlocks independently. Decryption runs only in memory, yields between bcrypt rounds for input/cancellation, and wipes passphrases, derived keys and signing secrets after use. No decrypted key or passphrase is saved to the card.
 
 For example, on your computer:
 
@@ -153,12 +155,14 @@ The helper checks the build checksum, card identity and launcher files before co
 To import SSH config and identities as part of deployment, first run `./scripts/check.sh` to build the production parser/key-audit executable, then:
 
 ```sh
-python3 scripts/deploy.py --import-ssh ~/.ssh
+python3 scripts/deploy.py --import-ssh ~/.dsi-ssh
 ```
 
-Import additionally requires the host's `ssh-keygen` and `hostname` commands. The importer accepts **1–12 unencrypted OpenSSH Ed25519 identities** with matching `.pub` companions and a `config` containing explicit aliases. Although manual login supports PEM keys, this importer audits every discovered private key with the Ed25519 loader and rejects other formats or encrypted keys. Use a directory containing only the supported files if your usual `.ssh` directory includes other identities.
+Import additionally requires the host's `hostname` command. The importer accepts **1–12 OpenSSH Ed25519 identities**, encrypted or unencrypted, with matching `.pub` companions and a `config` containing explicit aliases. It uses the production loader to check each key's supported format and compare its embedded public key with the `.pub` companion, without requesting a passphrase. Encrypted private-key contents and their consistency with the public key are verified on the DSi when unlocking. Although manual login supports PEM keys, this importer rejects other identity formats. Use a directory containing only the supported files if your usual `.ssh` directory includes other identities.
 
-Before writing to the card, the importer checks each alias with both possible LAN-probe results; it does not contact remote hosts or execute config commands. Import copies config, all discovered supported key pairs and optional original `known_hosts` into `DSiSSH/ssh/`, writes the default user/identity list, and merges public trust into `DSiSSH/known_hosts`. It removes manual profiles matching the importing computer's local hostnames/addresses and username, including recovery copies. Source files remain unchanged, private keys are never staged in this repository, and the computer's SSH server is not reconfigured. Imported private keys are unencrypted on the card.
+Before writing to the card, the importer checks each alias with both possible LAN-probe results; it does not contact remote hosts or execute config commands. Import copies config, all discovered supported key pairs and optional original `known_hosts` into `DSiSSH/ssh/`, writes the default user/identity list, and merges public trust into `DSiSSH/known_hosts`. It removes manual profiles matching the importing computer's local hostnames/addresses and username, including recovery copies. Source files remain unchanged, private keys are never staged in this repository, and the computer's SSH server is not reconfigured. Encrypted source keys stay encrypted on the card, byte for byte. Unencrypted source keys remain unencrypted.
+
+To upgrade an existing setup after adding key passphrases, build the updated ROM, run `./scripts/check.sh`, then deploy with `python3 scripts/deploy.py --import-ssh ~/.dsi-ssh`. This replaces the imported copies with your encrypted originals. Boot the updated ROM and select an alias as usual; enter the key passphrase on the console. Updating the ROM alone does not encrypt existing SD copies. Remove any separate old plaintext copies you previously placed on the card; overwriting/deleting a flash file does not guarantee forensic erasure.
 
 Deployment records and any previous binary are stored in ignored `local/deployments/`. To roll back the application, copy the recorded `previous-DSiSSH.nds` to `NDS/DSiSSH.nds`; this rolls back the executable only.
 
