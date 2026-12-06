@@ -1,6 +1,8 @@
 #include "ed25519_key.h"
 #include "monocypher-ed25519.h"
 #include "monocypher.h"
+#include "openssh_bcrypt.h"
+#include <mbedtls/aes.h>
 #include <mbedtls/base64.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,13 +34,15 @@ static int eq(Bytes b, const char *s) {
 void ed25519_key_wipe(Ed25519Key *key) {
     crypto_wipe(key, sizeof *key);
 }
-int ed25519_key_load(const char *path, Ed25519Key *key, char *error, size_t size) {
+static int load(const char *path, const char *passphrase, Ed25519Key *key, uint8_t *inspect_public,
+                int (*progress)(void *), void *context, char *error, size_t size) {
     static const char begin[] = "-----BEGIN OPENSSH PRIVATE KEY-----";
     static const char end[] = "-----END OPENSSH PRIVATE KEY-----";
     int result = -1;
     const char *why = "Invalid OpenSSH Ed25519 key";
     char *pem = calloc(1, 16385);
     uint8_t *decoded = calloc(1, 16384), derived[32], seed[32], secret[64];
+    uint8_t material[48] = {0}, counter[16] = {0}, stream[16] = {0};
     FILE *f = NULL;
     ed25519_key_wipe(key);
     if (!pem || !decoded) {
@@ -76,20 +80,68 @@ int ed25519_key_load(const char *path, Ed25519Key *key, char *error, size_t size
     uint32_t count;
     if (str(&b, &cipher) || str(&b, &kdf) || str(&b, &opts) || u32(&b, &count))
         goto out;
-    if (!eq(cipher, "none") || !eq(kdf, "none")) {
-        why = "Encrypted OpenSSH keys require conversion to supported PEM or an unencrypted "
-              "Ed25519 copy";
-        goto out;
-    }
-    if (opts.n || count != 1 || str(&b, &pub) || str(&b, &priv) || b.n)
+    if (count != 1 || str(&b, &pub) || str(&b, &priv) || b.n)
         goto out;
     if (pub.n != 51 || memcmp(pub.p, "\0\0\0\x0bssh-ed25519\0\0\0\x20", 19))
         goto out;
+    size_t block_size = 8;
+    if (!eq(cipher, "none")) {
+        if ((!eq(cipher, "aes256-ctr") && !eq(cipher, "aes256-cbc")) || !eq(kdf, "bcrypt")) {
+            why = "Unsupported OpenSSH key cipher (use aes256-ctr with bcrypt)";
+            goto out;
+        }
+        Bytes options = opts, salt;
+        uint32_t rounds;
+        if (str(&options, &salt) || u32(&options, &rounds) || options.n || !salt.n ||
+            salt.n > 1024 || !rounds || rounds > 1024 || priv.n < 16 || priv.n % 16) {
+            why = "Invalid OpenSSH bcrypt options (rounds must be 1-1024)";
+            goto out;
+        }
+        if (inspect_public) {
+            memcpy(inspect_public, pub.p, 51);
+            result = 2;
+            goto out;
+        }
+        why = "Incorrect private-key passphrase or damaged key";
+        result = 2;
+        if (!passphrase || !passphrase[0])
+            goto out;
+        result = -1;
+        if (openssh_bcrypt_pbkdf(passphrase, salt.p, salt.n, material, sizeof material, rounds,
+                                 progress, context)) {
+            why = "Private-key decryption cancelled or failed";
+            goto out;
+        }
+        mbedtls_aes_context aes;
+        mbedtls_aes_init(&aes);
+        memcpy(counter, material + 32, 16);
+        int rc;
+        if (eq(cipher, "aes256-ctr")) {
+            size_t offset = 0;
+            rc = mbedtls_aes_setkey_enc(&aes, material, 256);
+            if (!rc)
+                rc = mbedtls_aes_crypt_ctr(&aes, priv.n, &offset, counter, stream, priv.p,
+                                           (uint8_t *)priv.p);
+        } else {
+            rc = mbedtls_aes_setkey_dec(&aes, material, 256);
+            if (!rc)
+                rc = mbedtls_aes_crypt_cbc(&aes, MBEDTLS_AES_DECRYPT, priv.n, counter, priv.p,
+                                           (uint8_t *)priv.p);
+        }
+        mbedtls_aes_free(&aes);
+        if (rc)
+            goto out;
+        block_size = 16;
+        result = 2;
+    } else if (!eq(kdf, "none") || opts.n) {
+        goto out;
+    }
     Bytes p = priv, type, public_key, private_key, comment;
     uint32_t check1, check2;
     if (u32(&p, &check1) || u32(&p, &check2) || check1 != check2 || str(&p, &type) ||
         !eq(type, "ssh-ed25519") || str(&p, &public_key) || public_key.n != 32 ||
-        str(&p, &private_key) || private_key.n != 64 || str(&p, &comment) || p.n > 8 || priv.n % 8)
+        str(&p, &private_key) || private_key.n != 64 || str(&p, &comment) || p.n > block_size ||
+        priv.n % block_size)
         goto out;
     for (size_t i = 0; i < p.n; i++)
         if (p.p[i] != i + 1)
@@ -101,10 +153,15 @@ int ed25519_key_load(const char *path, Ed25519Key *key, char *error, size_t size
         goto out;
     memcpy(key->secret, secret, 64);
     memcpy(key->public_blob, pub.p, 51);
+    if (inspect_public)
+        memcpy(inspect_public, pub.p, 51);
     result = 0;
 out:
     if (f)
         fclose(f);
+    crypto_wipe(material, sizeof material);
+    crypto_wipe(counter, sizeof counter);
+    crypto_wipe(stream, sizeof stream);
     crypto_wipe(seed, sizeof seed);
     crypto_wipe(secret, sizeof secret);
     crypto_wipe(derived, sizeof derived);
@@ -116,7 +173,22 @@ out:
         crypto_wipe(decoded, 16384);
         free(decoded);
     }
-    if (result < 0 && size)
+    if ((result < 0 || result == 2) && size)
         snprintf(error, size, "%s", why);
     return result;
+}
+
+int ed25519_key_load(const char *path, Ed25519Key *key, char *error, size_t size) {
+    return load(path, NULL, key, NULL, NULL, NULL, error, size);
+}
+int ed25519_key_unlock(const char *path, const char *passphrase, Ed25519Key *key,
+                       int (*progress)(void *), void *context, char *error, size_t size) {
+    return load(path, passphrase, key, NULL, progress, context, error, size);
+}
+int ed25519_key_inspect(const char *path, uint8_t public_blob[51], char *error, size_t size) {
+    Ed25519Key key;
+    memset(public_blob, 0, 51);
+    int rc = load(path, NULL, &key, public_blob, NULL, NULL, error, size);
+    ed25519_key_wipe(&key);
+    return rc;
 }

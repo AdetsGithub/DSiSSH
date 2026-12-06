@@ -20,6 +20,9 @@ mkdir -p dist/licenses
 cp LICENSE dist/licenses/DSiSSH-MIT.txt
 cp third_party/Monocypher-LICENSE.md dist/licenses/Monocypher-LICENSE.md
 cp third_party/libssh2/COPYING dist/licenses/libssh2-BSD-3-Clause.txt
+# The application includes the pinned OpenBSD Blowfish code for OpenSSH bcrypt.
+sed -n '1,33p' third_party/libssh2/src/blowfish.c > dist/licenses/OpenBSD-Blowfish.txt
+sed -n '1,18p' source/openssh_bcrypt.c > dist/licenses/OpenBSD-bcrypt-pbkdf.txt
 cp "$BLOCKSDSEXT/mbedtls/LICENSE" dist/licenses/MbedTLS-LICENSE.txt
 while IFS= read -r -d '' notice; do
     relative=${notice#"$BLOCKSDS/"}

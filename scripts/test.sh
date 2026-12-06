@@ -21,7 +21,7 @@ build/native/startup-log-test
 python3 tests/import_ssh_test.py
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/ssh_config.c source/profiles.c source/storage.c tests/ssh_config_test.c -o build/native/config-test
 build/native/config-test
-cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude -I.cache/mbedtls/include source/ssh_config.c source/profiles.c source/storage.c source/ed25519_key.c source/monocypher.c source/monocypher-ed25519.c tests/ssh_import_audit.c build/native/mbedtls/library/libmbedcrypto.a -o build/native/ssh-import-audit
+cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude -I.cache/mbedtls/include source/ssh_config.c source/profiles.c source/storage.c source/ed25519_key.c source/openssh_bcrypt.c source/monocypher.c source/monocypher-ed25519.c tests/ssh_import_audit.c build/native/mbedtls/library/libmbedcrypto.a -o build/native/ssh-import-audit
 id dsisshtest >/dev/null 2>&1 || useradd -m -s /bin/sh dsisshtest
 printf 'dsisshtest:dsissh-test-only\n' | chpasswd
 id dsisshdest >/dev/null 2>&1 || useradd -m -s /bin/sh dsisshdest
@@ -32,7 +32,10 @@ done
 [ -f local/test-client-rsa ] || ssh-keygen -q -t rsa -b 2048 -m PEM -N 'test-passphrase' -f local/test-client-rsa
 [ -f local/test-client-ed25519-zero-pad ] || ssh-keygen -q -t ed25519 -C '123456789012345678901' -N '' -f local/test-client-ed25519-zero-pad
 [ -f local/test-client-ed25519 ] || ssh-keygen -q -t ed25519 -N '' -f local/test-client-ed25519
-cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude -I.cache/mbedtls/include source/ed25519_key.c source/monocypher.c source/monocypher-ed25519.c tests/ed25519_key_test.c build/native/mbedtls/library/libmbedcrypto.a -o build/native/ed25519-test
+for cipher in ctr cbc; do
+ [ -f local/test-client-ed25519-$cipher ] || ssh-keygen -q -t ed25519 -Z aes256-$cipher -a 4 -N 'test-passphrase' -f local/test-client-ed25519-$cipher
+done
+cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude -I.cache/mbedtls/include source/ed25519_key.c source/openssh_bcrypt.c source/monocypher.c source/monocypher-ed25519.c tests/ed25519_key_test.c build/native/mbedtls/library/libmbedcrypto.a -o build/native/ed25519-test
 build/native/ed25519-test
 ssh-keygen -lf local/test-server-key.pub -E sha256 | awk '{print $2}' > local/expected-fingerprint
 mkdir -p /home/dsisshtest/.ssh
@@ -66,5 +69,5 @@ idle_pid=$!
 trap 'kill "$idle_pid" "$(cat local/sshd.pid)" "$(cat local/sshd-kbd.pid)" 2>/dev/null || true' EXIT
 for attempt in $(seq 1 100); do [ ! -f local/idle-ready ] || break; sleep 0.01; done
 [ -f local/idle-ready ]
-cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude -Ithird_party/libssh2/include -I.cache/mbedtls/include source/ssh_client.c source/ssh_config.c source/ed25519_key.c source/monocypher.c source/monocypher-ed25519.c source/profiles.c source/storage.c tests/fat_rename.c -Wl,--wrap=rename tests/integration.c build/native/libssh2/src/libssh2.a build/native/mbedtls/library/libmbedcrypto.a -o build/native/integration-test
+cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude -Ithird_party/libssh2/include -I.cache/mbedtls/include source/ssh_client.c source/ssh_config.c source/ed25519_key.c source/openssh_bcrypt.c source/monocypher.c source/monocypher-ed25519.c source/profiles.c source/storage.c tests/fat_rename.c -Wl,--wrap=rename tests/integration.c build/native/libssh2/src/libssh2.a build/native/mbedtls/library/libmbedcrypto.a -o build/native/integration-test
 build/native/integration-test
