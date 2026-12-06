@@ -89,6 +89,10 @@ Production reads live ARM9 buttons on every UI tick as well as sampling in VBlan
 
 ## Hardware verification
 
+On 6 December 2026, the user confirmed startup-13 scrolling through the on-screen Scroll ON/OFF toggle on the physical DSi. This is the confirmed scrolling method for that console. Physical L-button detection remains unverified: the earlier hardware report showed `L:--` while L was held. Emulator L press/release checks do not resolve that hardware observation.
+
 Use the [current hardware status and acceptance steps](../README.md#tests-and-hardware-status). Emulator UI checks cannot validate the native SD interface, ARM7 radio, WPA2 association or remote applications on a physical DSi. Keep hardware observations separate from native and emulator results. Historical reports, when available locally, are in ignored `local/hardware-reports/`; they are not required build inputs.
+
+For scrolling regressions, check the on-screen toggle with both the D-pad and touch arrows in the shell and a mouse-aware full-screen app, then disable it and verify ordinary arrows. Record physical L detection separately using its indicator and direct/SDK masks. Ctrl+C and application-exit restoration still require their own physical retests.
 
 When changing controls, authentication, startup behavior or terminal support, update both [README.md](../README.md) and the deployed [README.txt](../sdroot/DSiSSH/README.txt). Changes to preview modes or test scripts should also update this guide.
