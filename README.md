@@ -13,7 +13,7 @@ A [BlocksDS](https://blocksds.skylyrac.net/) SSH terminal for the Nintendo DSi, 
 5. For a manual connection, enter the host name or IPv4 address, port (normally 22), username and optional private-key path. Leave the key path blank for password authentication. Passwords and key passphrases are masked and never saved.
 6. Compare the displayed SHA-256 server fingerprint with one obtained independently from your server. **A** accepts and saves a new host; **B** rejects it. A changed key stops login. Each jump host is verified separately before authentication.
 7. Enter commands with the touch keyboard. **SELECT** sends Ctrl+C to the remote program; **START** disconnects.
-8. To scroll, tap **Scroll OFF** above the keyboard to switch it **ON**, then use the D-pad or touch Up/Down arrows. Tap **Scroll ON** to restore ordinary arrow-key input. This is the hardware-confirmed scrolling method on the tested console.
+8. Press **X** to toggle scrolling, then use the D-pad or touch Up/Down arrows. Press **X** again to restore ordinary arrow-key input. The **Scroll ON/OFF** touch control above the keyboard also toggles this mode and is hardware-confirmed on the tested console.
 
 The server must be reachable from the DSi's network, have SSH enabled, and permit the selected authentication method. For access away from home, provide the route through an external VPN-capable gateway or another existing network arrangement. Named SSH jump hosts are supported through imported config.
 
@@ -22,8 +22,8 @@ The server must be reachable from the DSi's network, have SSH enabled, and permi
 | Touch keyboard | Type, Enter, Backspace, Tab; sticky Ctrl/Alt |
 | D-pad | Terminal arrow keys |
 | SELECT | Send Ctrl+C (`03`); keep SSH connected |
-| Hold Y while typing | Ctrl |
-| Hold X while typing | Alt |
+| Y | Tab |
+| X | Toggle scrolling with arrows |
 | A | Enter |
 | B (or R) | Escape |
 | Tap Scroll ON/OFF above the keyboard | Toggle scrolling with arrows, without holding L |

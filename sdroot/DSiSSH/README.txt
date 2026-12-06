@@ -25,7 +25,8 @@ Controls during SSH
 Touch keyboard: type, Enter, Backspace, Tab; sticky Ctrl/Alt
 D-pad: arrows; A: Enter; B (or R): Escape
 SELECT: send Ctrl+C (03), keeping SSH connected
-Hold Y while typing: Ctrl; hold X: Alt
+Y: Tab; X: toggle scrolling with arrows
+Ctrl and Alt remain available as sticky touch-keyboard modifiers.
 Tap Scroll OFF above the keyboard to enable scrolling, 8 lines per step.
 Use the D-pad or touch Up/Down arrows without holding L.
 Tap Scroll ON again to restore ordinary arrows. This also works if L is not

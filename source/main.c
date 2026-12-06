@@ -123,7 +123,7 @@ static void status(void *ctx, const char *s) {
     consolePrintChar('\n');
     if (session_active)
         consolePrintString(
-            "A:Enter B:Esc R:Esc\nSELECT:Ctrl+C Y:Ctrl X:Alt\nL+Up/Down:scroll START:exit\n");
+            "A:Enter B:Esc R:Esc Y:Tab\nSELECT:Ctrl+C X:Scroll toggle\nL+Up/Down:scroll START:exit\n");
 }
 static void enqueue(const char *s, size_t n) {
     if (n <= sizeof queue - queued) {
@@ -169,6 +169,10 @@ static int tick(void *ctx) {
         touch_events++;
     if (!session_active)
         return (pressed & KEY_START) ? -1 : 0;
+    if (pressed & KEY_X) {
+        scroll_mode = !scroll_mode;
+        terminal.dirty = 1;
+    }
     /* The touch control sits above the keyboard, with a second row of
      * padding. It also makes scrolling usable if a shoulder switch fails. */
     if (pressed & KEY_TOUCH) {
@@ -209,6 +213,11 @@ static int tick(void *ctx) {
     }
     if (keys & (KEY_B | KEY_R)) {
         enqueue("\033", 1);
+        terminal.view = 0;
+        terminal.dirty = 1;
+    }
+    if (keys & KEY_Y) {
+        enqueue("\t", 1);
         terminal.view = 0;
         terminal.dirty = 1;
     }
@@ -254,7 +263,7 @@ static int tick(void *ctx) {
             c = '\r';
         if (c == '\b')
             c = 127;
-        if ((held & KEY_Y) || keyboard->ctrlPressed) {
+        if (keyboard->ctrlPressed) {
             if (c >= 'a' && c <= 'z')
                 c -= 32;
             if (c >= '@' && c <= '_')
@@ -262,7 +271,7 @@ static int tick(void *ctx) {
             else if (c == ' ')
                 c = 0;
         }
-        if ((held & KEY_X) || keyboard->altPressed)
+        if (keyboard->altPressed)
             enqueue("\033", 1);
         char ch = (char)c;
         enqueue(&ch, 1);
@@ -1223,8 +1232,8 @@ int main(void) {
 #endif
 #ifdef DSISSH_INPUT_PREVIEW
     status(NULL, "Connected. Input byte test");
-    screen("Input byte test\r\nCtrl, then c: expect 03\r\nSELECT: expect 03\r\nHold Y, tap c: "
-           "expect 03\r\nA: 0D  B/R: 1B\r\nL+Up/Down: local history\r\n\r\n");
+    screen("Input byte test\r\nCtrl, then c: expect 03\r\nSELECT: expect 03\r\nY: expect 09\r\n"
+           "X: toggle scrolling\r\nA: 0D  B/R: 1B\r\nL+Up/Down: local history\r\n\r\n");
     /* Exercise output above reserved footer rows, as used by terminal apps. */
     text("\033[1;22r\033[H");
     for (int row = 0; row < 40; row++) {
@@ -1233,7 +1242,7 @@ int main(void) {
         text(line);
     }
     text("\033[r\033[22;1H");
-    text("A:0D B/R:1B SELECT:03\r\n");
+    text("A:0D B/R:1B Y:09 SELECT:03\r\n");
     while (tick(NULL) >= 0) {
         char bytes[512];
         int n = input(NULL, bytes, sizeof bytes);

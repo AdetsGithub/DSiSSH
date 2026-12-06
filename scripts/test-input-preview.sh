@@ -12,7 +12,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entryp
  sleep 1
  /usr/games/desmume-cli --disable-sound --num-cores=1 /work/.cache/ui-preview/DSiSSH.nds > /work/local/input-emulator.log 2>&1 & emulator_pid=$!
  sleep 3
- # DeSmuME defaults: A=x, B=z, L=q, R=w, SELECT=Right Shift.
+ # DeSmuME defaults: A=x, B=z, X=s, Y=a, L=q, R=w, SELECT=Right Shift.
  press() { xdotool keydown "$1"; sleep .15; xdotool keyup "$1"; sleep .15; }
  press x; press z; press w
  sleep .4; scrot -o /work/local/input-bytes.png
@@ -31,6 +31,15 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/work" --entryp
  sleep .6; scrot -o /work/local/input-released.png
  xdotool keydown q; xdotool keydown Down; sleep 1.2; xdotool keyup Down; xdotool keyup q
  sleep .4; scrot -o /work/local/input-repeat-live.png
+ press a
+ sleep .4; scrot -o /work/local/input-tab.png
+ # Holding X must toggle once, without repeated flips or remote bytes.
+ xdotool keydown s; sleep 1.2; xdotool keyup s
+ sleep .4; scrot -o /work/local/input-x-on.png
+ press Up
+ sleep .4; scrot -o /work/local/input-x-history.png
+ press Down; press s; press Up
+ sleep .4; scrot -o /work/local/input-x-off-arrow.png
  kill "$emulator_pid" 2>/dev/null || true; wait "$emulator_pid" || true
 '
-printf '%s\n' 'Inspect local/input-*.png: bytes 0D 1B 1B, history movement, repeat/release, return to live view.'
+printf '%s\n' 'Inspect local/input-*.png: bytes 0D 1B 1B, Y sends 09, X toggles once per press, history movement, repeat/release, return to ordinary arrows.'
