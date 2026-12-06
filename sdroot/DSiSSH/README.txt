@@ -146,10 +146,3 @@ to the shell and reconnection. Check the physical L shortcut separately.
 Build, import, deployment and emulator instructions are in the repository README
 and docs/DEVELOPMENT.md. Ordinary deployment preserves profiles/trust/keys;
 explicit SSH import also removes matching local-computer manual profiles.
-
-DSiWiFi: a saved network explicitly selected in the separate DSiWiFi app
-is tried first in DSi/WPA2 mode. DSiSSH reconnects independently; missing,
-invalid or failed selections fall back to console firmware Wi-Fi profiles.
-There are no new Wi-Fi management menus in DSiSSH. Clear/forget the
-selection in DSiWiFi to use firmware defaults. Selection passwords are
-readable on SD and are never logged.
