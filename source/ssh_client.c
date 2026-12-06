@@ -34,6 +34,8 @@ typedef struct {
     size_t size;
     const SshEndpoint *endpoint;
     int credential_cancelled;
+    int disconnected;
+    char disconnect_message[128];
 } Client;
 static LIBSSH2_SEND_FUNC(tunnel_send) {
     (void)socket;
@@ -65,11 +67,37 @@ static int fail(Client *c, const char *text) {
     snprintf(c->error, c->size, "%s", text);
     return -1;
 }
+static LIBSSH2_DISCONNECT_FUNC(server_disconnect) {
+    (void)session;
+    (void)reason;
+    (void)language;
+    (void)language_len;
+    Client *c = *abstract;
+    c->disconnected = 1;
+    size_t length = message && message_len > 0 ? (size_t)message_len : 0;
+    if (length >= sizeof c->disconnect_message)
+        length = sizeof c->disconnect_message - 1;
+    for (size_t i = 0; i < length; i++) {
+        unsigned char ch = (unsigned char)message[i];
+        c->disconnect_message[i] = ch >= 32 && ch < 127 ? (char)ch : ' ';
+    }
+    c->disconnect_message[length] = 0;
+}
 static int ssh_fail(Client *c, const char *stage) {
     char *msg = NULL;
     int n = 0;
     int e = libssh2_session_last_error(c->s, &msg, &n, 0);
-    snprintf(c->error, c->size, "%s (%d): %.*s", stage, e, n, msg ? msg : "");
+    const char *host =
+        c->endpoint ? (c->endpoint->alias[0] ? c->endpoint->alias : c->endpoint->profile.host)
+                    : "SSH";
+    if (c->disconnected)
+        snprintf(c->error, c->size, "%s: %s: server disconnected. %s", host, stage,
+                 c->disconnect_message);
+    else if (e == LIBSSH2_ERROR_SOCKET_RECV || e == LIBSSH2_ERROR_SOCKET_SEND)
+        snprintf(c->error, c->size, "%s: %s (%d): connection lost while waiting for server", host,
+                 stage, e);
+    else
+        snprintf(c->error, c->size, "%s: %s (%d): %.*s", host, stage, e, n, msg ? msg : "");
     return -1;
 }
 static void phase(Client *c, const char *s) {
@@ -170,13 +198,27 @@ static int password_fallback(Client *c) {
         if (wait_io(c) < 0)
             return -1;
     }
+    /* Copy flags before another libssh2 call can invalidate the list. */
     int password_allowed = strstr(methods, "password") != NULL;
     int keyboard_allowed = strstr(methods, "keyboard-interactive") != NULL;
     if (!password_allowed && !keyboard_allowed)
         return fail(c, "Server offers no password authentication");
+    int keyboard_tried = 0;
     for (int attempt = 0; attempt < 3; attempt++) {
         int rc;
-        if (password_allowed) {
+        /* Prefer the server's challenge flow (PAM/MFA), like OpenSSH. A
+         * rejected challenge may still fall back to the plain password method. */
+        if (keyboard_allowed && (!keyboard_tried || !password_allowed)) {
+            keyboard_tried = 1;
+            phase(c, "Authenticating password challenge...");
+            do {
+                rc = libssh2_userauth_keyboard_interactive(c->s, p->user, keyboard_auth);
+                if (c->credential_cancelled)
+                    return fail(c, "Authentication cancelled");
+                if (rc == LIBSSH2_ERROR_EAGAIN && wait_io(c) < 0)
+                    return -1;
+            } while (rc == LIBSSH2_ERROR_EAGAIN);
+        } else {
             char response[256] = {0};
             const char *question = attempt ? "Password rejected. Try again:" : "Password:";
             if (ask_credential(c, question, 0, response, sizeof response) < 0) {
@@ -191,15 +233,6 @@ static int password_fallback(Client *c) {
                 }
             } while (rc == LIBSSH2_ERROR_EAGAIN);
             crypto_wipe(response, sizeof response);
-        } else {
-            phase(c, "Authenticating password challenge...");
-            do {
-                rc = libssh2_userauth_keyboard_interactive(c->s, p->user, keyboard_auth);
-                if (c->credential_cancelled)
-                    return fail(c, "Authentication cancelled");
-                if (rc == LIBSSH2_ERROR_EAGAIN && wait_io(c) < 0)
-                    return -1;
-            } while (rc == LIBSSH2_ERROR_EAGAIN);
         }
         if (!rc)
             return 0;
@@ -465,6 +498,8 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
             libssh2_session_callback_set2(c->s, LIBSSH2_CALLBACK_RECV,
                                           (libssh2_cb_generic *)tunnel_recv);
         }
+        libssh2_session_callback_set2(c->s, LIBSSH2_CALLBACK_DISCONNECT,
+                                      (libssh2_cb_generic *)server_disconnect);
         libssh2_session_set_blocking(c->s, 0);
         /* Require SHA-2 KEX, CTR ciphers and SHA-2 MACs; no legacy server changes. */
         libssh2_session_method_pref(c->s, LIBSSH2_METHOD_KEX,
@@ -533,6 +568,10 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                 if (!rc) {
                     authenticated = 1;
                     break;
+                }
+                if (c->disconnected) {
+                    ssh_fail(c, "Key authentication");
+                    goto cleanup;
                 }
                 if (rc != LIBSSH2_ERROR_AUTHENTICATION_FAILED &&
                     rc != LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED && rc != LIBSSH2_ERROR_FILE &&

@@ -90,9 +90,11 @@ static int credential(void *ctx, const char *host, const char *user, const char 
         snprintf(response, size, "%s", passphrase);
         return 1;
     }
-    const char *password = t->credential_mode == 2       ? "wrong-password"
-                           : !strcmp(user, "dsisshdest") ? "destination-test-only"
-                                                         : "dsissh-test-only";
+    const char *password =
+        (t->credential_mode == 2 || (t->credential_mode == 5 && t->credential_calls == 1))
+            ? "wrong-password"
+        : !strcmp(user, "dsisshdest") ? "destination-test-only"
+                                      : "dsissh-test-only";
     snprintf(response, size, "%s", password);
     return 1;
 }
@@ -239,6 +241,15 @@ int main(void) {
     assert(!run(&p, "", path, &t, "printf BOTH_METHODS_OK", error));
     assert(t.keyboard_challenges == 1 && t.credential_calls == 1 &&
            strstr(t.out, "BOTH_METHODS_OK"));
+    t = (Test){.credential_mode = 5};
+    assert(!run(&p, "", path, &t, "printf CHALLENGE_FALLBACK_OK", error));
+    assert(t.keyboard_challenges == 1 && t.credential_calls == 2 &&
+           strstr(t.out, "CHALLENGE_FALLBACK_OK"));
+    p.port = 2228;
+    t = (Test){.credential_mode = 1, .accept = 1};
+    assert(run(&p, "", path, &t, "true", error) < 0);
+    assert(!t.credential_calls && strstr(error, "127.0.0.1") &&
+           strstr(error, "Too many authentication failures"));
     p.port = 2227;
     strcpy(p.key, "local/test-client-ed25519-ctr");
     t = (Test){.credential_mode = 1, .accept = 1};
