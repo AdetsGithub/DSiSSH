@@ -6,6 +6,7 @@ Start with the [build and test commands](../README.md#build) in the README. Run 
 
 | Location | Responsibility |
 | --- | --- |
+| `source/touch_keyboard.c` | Touch keyboard layout, rendering, modifiers and repeat |
 | `source/main.c` | DSi UI, input, connection forms, startup workers and preview entry points |
 | `source/button_input.c` | VBlank button sampling, modifier-preserving event queue and repeat timing |
 | `source/ssh_client.c` | SSH transport, trust, authentication, tunnels and terminal session |
@@ -49,8 +50,8 @@ The preview ROM is `.cache/ui-preview/DSiSSH.nds`. Each invocation replaces that
 | Mode | Purpose |
 | --- | --- |
 | `terminal` (default) | Terminal rendering and touch keyboard |
-| `input` | Outgoing bytes: A produces `0D`, B/R `1B`, SELECT/touch Ctrl+C/Y+C `03`; history above reserved footer rows exercises L + physical/touch Up/Down, with visible history position |
-| `scroll` | Short physical chords during 500 ms UI pauses, shell history, SGR wheel-driven simulated app, touch arrows and application cleanup |
+| `input` | Outgoing bytes: A produces `0D`, B/R `1B`, SELECT/touch Ctrl+C/Y+C `03`; history above reserved footer rows exercises L + D-pad Up/Down, with visible history position |
+| `scroll` | Short physical chords during 500 ms UI pauses, shell history, SGR wheel-driven simulated app, touch scroll toggle and application cleanup |
 | `form` | Saved-host chooser and manual input fields |
 | `config` | Synthetic nine-alias menu and identity picker |
 | `auth` | Distinct gateway/destination labels and masked credential prompts |
@@ -70,7 +71,7 @@ These scripts build the selected preview and use the `dsissh-emulator` Docker im
 | Command | Inspect under `local/` |
 | --- | --- |
 | `./scripts/test-input-preview.sh` | `input-bytes.png`, `input-history.png`, `input-live.png`, `input-reverse-chord.png`, `input-return.png`, `input-repeat.png`, `input-released.png`, `input-repeat-live.png` |
-| `./scripts/test-scroll-preview.sh` | `scroll-shell-{live,up,down}.png`, `scroll-l-{held,released}.png`, `scroll-app-{live,up,down,touch-up}.png`, `scroll-shell-restored{,-up}.png`, `scroll-mode-*.png` |
+| `./scripts/test-scroll-preview.sh` | `scroll-shell-{live,up,down}.png`, `scroll-l-{held,released}.png`, `scroll-app-{live,up,down}.png`, `scroll-shell-restored{,-up}.png`, `scroll-mode-*.png` |
 | `./scripts/test-form-preview.sh` | `form-*.png` |
 | `./scripts/test-config-preview.sh` | `config-host-menu.png`, `config-key-menu.png`, `config-key-selected.png` |
 | `./scripts/test-auth-preview.sh` | `auth-*.png` |
@@ -85,7 +86,7 @@ The connection preview checks button feedback, touch echo, timeout, retry and ca
 
 The scroll preview deliberately services the UI only twice a second. Short L + D-pad chords must survive those gaps, with the modifier state recorded by the VBlank sampler. Its simulated remote app consumes SGR wheel reports (`1000`/`1002`/`1003` mouse capture plus `1006` SGR encoding). It also checks L press/release and scrolling with the on-screen toggle, without any L press. Native tests cover missed interrupt transitions, complete legacy/SGR reports, direction, bounded buffers, fragmented cleanup and shell-history routing. The preview uses a simulated remote application to exercise the terminal protocol.
 
-Production reads live ARM9 buttons on every UI tick as well as sampling in VBlank. Historical modifiers qualify only their physical event; touch input uses the live modifier. The bottom status row shows physical L/Up/Down plus direct/SDK held masks in hexadecimal (`000/000` when nothing is pressed, `200/200` for L alone). The on-screen toggle never changes the physical indicator. If both masks still lack bit `200` while L is held, the physical L signal is absent from both readings; do not invert or fabricate that signal in software. The touch toggle at bottom-screen y=48..63 enables scrolling independently.
+Production reads live ARM9 buttons on every UI tick as well as sampling in VBlank. Historical modifiers qualify only their physical event; touch input uses the live modifier. The compact status strip omits button masks and startup diagnostics during sessions. The touch toggle at bottom-screen x=0..111, y=0..31 enables scrolling independently. The keyboard occupies y=32..191 with four 40-pixel rows. Numbers and punctuation use the 123/ABC layer; Shift selects uppercase or alternate symbols. Native keyboard tests cover all printable ASCII characters, modifier lifetime, Backspace repeat and cancelled touches. Input preview captures `input-touch-symbols.png` and `input-touch-bytes.png` should show `71 51 03 31 20 0D` after the earlier button bytes.
 
 ## Hardware verification
 
@@ -93,6 +94,6 @@ On 6 December 2026, the user confirmed startup-13 scrolling through the on-scree
 
 Use the [current hardware status and acceptance steps](../README.md#tests-and-hardware-status). Emulator UI checks cannot validate the native SD interface, ARM7 radio, WPA2 association or remote applications on a physical DSi. Keep hardware observations separate from native and emulator results. Historical reports, when available locally, are in ignored `local/hardware-reports/`; they are not required build inputs.
 
-For scrolling regressions, check the on-screen toggle with both the D-pad and touch arrows in the shell and a mouse-aware full-screen app, then disable it and verify ordinary arrows. Record physical L detection separately using its indicator and direct/SDK masks. Ctrl+C and application-exit restoration still require their own physical retests.
+For scrolling regressions, check the on-screen toggle with the D-pad in the shell and a mouse-aware full-screen app, then disable it and verify ordinary arrows. Physical L detection needs a separate diagnostic build; the typing UI no longer displays hardware masks. Ctrl+C and application-exit restoration still require their own physical retests.
 
 When changing controls, authentication, startup behavior or terminal support, update both [README.md](../README.md) and the deployed [README.txt](../sdroot/DSiSSH/README.txt). Changes to preview modes or test scripts should also update this guide.

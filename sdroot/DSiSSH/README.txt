@@ -1,4 +1,4 @@
-DSiSSH (startup-13)
+DSiSSH (startup-14)
 ==================
 
 Launch and connect
@@ -15,20 +15,20 @@ At the eight-second Wi-Fi menu:
 Do not change router security to test DS-compatible mode.
 
 After Wi-Fi connects, choose a saved profile, imported alias or New connection.
-Use physical/touch Up/Down, then A or touch Enter. With no profiles or aliases,
+Use the D-pad, then A or touch Enter. With no profiles or aliases,
 the host/IP field opens immediately. For a manual connection enter host, port,
 username and optional private-key path. Blank key path selects password login.
 Passwords/passphrases show asterisks and are not saved.
 
 Controls during SSH
 -------------------
-Touch keyboard: type, Enter, Backspace, Tab; sticky Ctrl/Alt
+Touch keyboard: type, Enter, Bsp; sticky Sft/Ctl/Alt; 123/ABC layers
 D-pad: arrows; A: Enter; B (or R): Escape
 SELECT: send Ctrl+C (03), keeping SSH connected
 Y: Tab; X: toggle scrolling with arrows
 Ctrl and Alt remain available as sticky touch-keyboard modifiers.
 Tap Scroll OFF above the keyboard to enable scrolling, 8 lines per step.
-Use the D-pad or touch Up/Down arrows without holding L.
+Use the D-pad without holding L.
 Tap Scroll ON again to restore ordinary arrows. This also works if L is not
 detected by the console, and is the confirmed method on the tested DSi.
 L+Up/Down is also supported when the shoulder button is detected; physical L
@@ -38,14 +38,17 @@ Mouse-aware apps receive wheel events to scroll their own
 content. Otherwise, history shows earlier shell output. Alternate-screen app
 contents are not recorded locally. L+Down returns toward live view.
 Typing or pressing A/B/R returns to live view.
-The lower screen shows History: offset/available lines, No scrollback yet,
-or Scroll: remote application. The last status row shows live physical L/Up/Down
-as held or --. Physical chords are buffered even during busy SSH/UI frames.
+The keyboard has four tall rows, wide Space and Enter, and highlighted keys.
+Tap 123 for numbers and shell punctuation, ABC for letters. Sft changes the
+next character to uppercase or an alternate symbol. Ctl and Alt also apply to
+one character. Hold Bsp to erase repeatedly. Use Y for Tab and B/R for Escape.
+The compact status strip shows the history position or Remote application,
+and the scrolling toggle. Physical chords remain buffered during busy frames.
 Output above reserved footer rows is retained too. Test in the shell with
 seq 1 100, enable Scroll ON and press Up; Down returns toward offset 0.
 START: disconnect/cancel, or exit at host list
 In connection/password fields: A accepts, B cancels
-For touch Ctrl+C, tap Ctrl, release, then tap c. Y plus touch c also works.
+For touch Ctrl+C, tap Ctl, release, then tap c. Y plus touch c also works.
 The remote application decides how to handle Ctrl+C.
 
 Host identity

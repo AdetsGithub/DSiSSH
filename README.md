@@ -9,17 +9,17 @@ A [BlocksDS](https://blocksds.skylyrac.net/) SSH terminal for the Nintendo DSi, 
 1. Configure a working Wi-Fi connection in DSi System Settings (advanced settings for WPA2). The application requires **DSi mode**.
 2. Launch `NDS/DSiSSH.nds` from **Unlaunch's file browser**, the working launch method on the tested console. TWiLight Menu++ launch remains problematic there; if using it, press **Y** on the application and select **DSi mode**.
 3. At the eight-second Wi-Fi menu, **A** selects the DSi/WPA2 radio (also the automatic default), **X** selects the DS-compatible radio, and **R** opens a touch-keyboard test. DS-compatible mode supports existing open/WEP networks only. Do not change router security to test it.
-4. After Wi-Fi connects, choose a saved profile, an imported SSH alias, or **New connection**. With no saved profiles or imported aliases, the host/IP field opens immediately. In menus, use physical or touch Up/Down, then **A** or touch Enter.
+4. After Wi-Fi connects, choose a saved profile, an imported SSH alias, or **New connection**. With no saved profiles or imported aliases, the host/IP field opens immediately. In menus, use the D-pad, then **A** or touch Enter.
 5. For a manual connection, enter the host name or IPv4 address, port (normally 22), username and optional private-key path. Leave the key path blank for password authentication. Passwords and key passphrases are masked and never saved.
 6. Compare the displayed SHA-256 server fingerprint with one obtained independently from your server. **A** accepts and saves a new host; **B** rejects it. A changed key stops login. Each jump host is verified separately before authentication.
 7. Enter commands with the touch keyboard. **SELECT** sends Ctrl+C to the remote program; **START** disconnects.
-8. Press **X** to toggle scrolling, then use the D-pad or touch Up/Down arrows. Press **X** again to restore ordinary arrow-key input. The **Scroll ON/OFF** touch control above the keyboard also toggles this mode and is hardware-confirmed on the tested console.
+8. Press **X** to toggle scrolling, then use the D-pad. Press **X** again to restore ordinary arrow-key input. The **Scroll ON/OFF** touch control above the keyboard also toggles this mode and is hardware-confirmed on the tested console.
 
 The server must be reachable from the DSi's network, have SSH enabled, and permit the selected authentication method. For access away from home, provide the route through an external VPN-capable gateway or another existing network arrangement. Named SSH jump hosts are supported through imported config.
 
 | Control | Action during an SSH session |
 | --- | --- |
-| Touch keyboard | Type, Enter, Backspace, Tab; sticky Ctrl/Alt |
+| Touch keyboard | Type, Enter, Backspace; sticky Shift/Ctrl/Alt; 123/ABC layer |
 | D-pad | Terminal arrow keys |
 | SELECT | Send Ctrl+C (`03`); keep SSH connected |
 | Y | Tab |
@@ -27,12 +27,14 @@ The server must be reachable from the DSi's network, have SSH enabled, and permi
 | A | Enter |
 | B (or R) | Escape |
 | Tap Scroll ON/OFF above the keyboard | Toggle scrolling with arrows, without holding L |
-| Hold left shoulder L + physical or touch Up / Down | Scroll when L is detected; hold D-pad to repeat |
+| Hold left shoulder L + D-pad Up / Down | Scroll when L is detected; hold D-pad to repeat |
 | START | Disconnect or cancel; exit at host list |
 
 In connection and password fields, **A** accepts and **B** cancels. With scrolling enabled, Up browses local shell history and Down returns toward the live screen, eight lines per step. Typing or pressing A/B/R returns to the live screen. When an application requests mouse capture, scrolling sends wheel events so the application scrolls its own content. Other alternate-screen apps can browse earlier shell history; their alternate-screen contents are not recorded locally.
 
-The lower screen shows `History: offset/available lines`, `No scrollback yet`, or `Scroll: remote application`. The on-screen toggle works independently of the L shoulder button. The last status row shows the live L/Up/Down states; physical L detection remains unverified on the tested console. Output above reserved footer rows is retained too. To check, run `seq 1 100` in the shell, enable scrolling, then press Up; Down returns toward offset 0.
+The keyboard uses four tall rows with a wide Space key and Enter key. Tap **123** for numbers and shell punctuation, and **ABC** to return to letters. **Sft** changes the next character to uppercase or an alternate symbol; **Ctl** and **Alt** also apply to the next character. Active modifiers and touched keys are highlighted. Hold **Bsp** to erase repeatedly. Use the D-pad for navigation, **Y** for Tab and **B/R** for Escape.
+
+The compact strip above the keyboard shows the history position (or `Remote application`) and the touch scrolling toggle. The toggle works independently of the L shoulder button. Output above reserved footer rows is retained too. To check, run `seq 1 100` in the shell, enable scrolling, then press Up; Down returns toward offset 0.
 
 For touch Ctrl+C, tap **Ctrl**, release it, then tap **c**. Holding physical **Y** while tapping **c** also works. SELECT sends one ETX byte per press regardless of sticky modifiers. The remote application decides how to handle Ctrl+C.
 
@@ -128,7 +130,7 @@ Coverage includes terminal parsing and cursor restoration, storage recovery, sta
 
 See [development and emulator checks](docs/DEVELOPMENT.md) for the preview modes, screenshot scripts and source map. Emulator checks exercise actual UI code but cannot verify DSi SD/radio connectivity.
 
-On the tested physical console, direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump have been confirmed. The current application identifies itself as **startup-13**. On **6 December 2026**, the user confirmed that scrolling with the on-screen **Scroll ON/OFF** toggle works on the physical DSi. Use this method on the tested console; physical L-button detection has not been confirmed fixed after startup-12 reported `L:--` while the button was held. Native and emulator regressions also cover scroll routing, button transitions and returning to ordinary arrows. Application-exit display restoration and Ctrl+C retain native/emulator coverage; physical retesting of those issues remains pending.
+On the tested physical console, direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump have been confirmed. The current application identifies itself as **startup-14** (larger keyboard; physical typing retest pending). On **6 December 2026**, the user confirmed that scrolling with the on-screen **Scroll ON/OFF** toggle works on the physical DSi. Use this method on the tested console; physical L-button detection has not been confirmed fixed after startup-12 reported `L:--` while the button was held. Native and emulator regressions also cover scroll routing, button transitions and returning to ordinary arrows. Application-exit display restoration and Ctrl+C retain native/emulator coverage; physical retesting of those issues remains pending.
 
 For hardware acceptance after changes, launch on the DSi, acquire an IP, log in, type commands, test SELECT/Ctrl+C and ordinary arrows, then toggle scrolling on and off in the shell and a full-screen app. Run `nano` and `tmux`, exit back to the shell and reconnect. Check the physical L shortcut separately. Build and native integration success alone do not establish these hardware results.
 
