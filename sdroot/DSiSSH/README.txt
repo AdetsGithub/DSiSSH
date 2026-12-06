@@ -108,10 +108,15 @@ jumps; comma-separated or inline user@host:port jumps are unsupported.
 Each hop verifies its own server key. Destination DNS runs through the gateway.
 Cycles and unsupported active rules fail visibly.
 
-After key rejection, password fallback checks the server's allowed methods.
-IdentitiesOnly restricts keys, not passwords. Keyboard-interactive password
-challenges are supported. Check user@alias above each prompt: gateway and
+The client checks allowed methods before unlocking a key. If the server disables
+keys, it skips the key-passphrase prompt and asks for the account password.
+The server may also require an account password after accepting a key.
+Unlocking a key does not itself log you into the server.
+IdentitiesOnly restricts keys, not passwords. When both methods are offered,
+keyboard-interactive (PAM/MFA) is preferred, then plain password if rejected. Check user@alias above each prompt: gateway and
 destination authenticate separately. Passwords are masked and not saved.
+Connection errors name the host and include the server's disconnect reason
+when available. Error -43 means a receive failure, not a bad key passphrase.
 START cancels; Enter submits; fallback allows up to three password attempts.
 Time spent typing is excluded from the network timeout.
 
