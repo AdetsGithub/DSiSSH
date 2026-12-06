@@ -97,6 +97,37 @@ static int ask_credential(Client *c, const char *question, int echo, char *respo
     phase(c, "Authenticating password...");
     return 0;
 }
+static int key_progress(void *context) {
+    Client *c = context;
+    if (c->h->tick(c->h->context) < 0) {
+        c->credential_cancelled = 1;
+        fail(c, "Private-key decryption cancelled");
+        return 1;
+    }
+    return 0;
+}
+static int unlock_identity(Client *c, const char *path, const char *initial, Ed25519Key *key,
+                           char *error, size_t size) {
+    phase(c, "Decrypting private key...");
+    int format = ed25519_key_unlock(path, initial, key, key_progress, c, error, size);
+    for (int attempt = 0; format == 2 && c->h->credential && attempt < 3; attempt++) {
+        char question[SSH_KEY_MAX + 96], passphrase[256] = {0};
+        const char *name = strrchr(path, '/');
+        snprintf(question, sizeof question, "%sPrivate-key passphrase:\r\n%s",
+                 attempt || (initial && initial[0]) ? "Incorrect passphrase.\r\n" : "",
+                 name ? name + 1 : path);
+        if (ask_credential(c, question, 0, passphrase, sizeof passphrase) < 0) {
+            crypto_wipe(passphrase, sizeof passphrase);
+            return -1;
+        }
+        phase(c, "Decrypting private key...");
+        format = ed25519_key_unlock(path, passphrase, key, key_progress, c, error, size);
+        crypto_wipe(passphrase, sizeof passphrase);
+    }
+    /* Deriving a key is local work, not network waiting time. */
+    phase(c, "Authenticating key...");
+    return format;
+}
 static LIBSSH2_USERAUTH_KBDINT_RESPONSE_FUNC(keyboard_auth) {
     (void)name;
     (void)name_len;
@@ -458,7 +489,15 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                 const char *path = ep->identity_count ? ep->identities[k] : p->key;
                 Ed25519Key key;
                 char key_error[160];
-                int format = ed25519_key_load(path, &key, key_error, sizeof key_error);
+                int format = unlock_identity(c, path, password, &key, key_error, sizeof key_error);
+                if (c->credential_cancelled) {
+                    ed25519_key_wipe(&key);
+                    goto cleanup;
+                }
+                if (format == 2) {
+                    fail(c, key_error);
+                    goto cleanup;
+                }
                 phase(c, "Authenticating key...");
                 if (format == 0) {
                     void *abstract = &key;

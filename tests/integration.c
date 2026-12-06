@@ -80,6 +80,14 @@ static int credential(void *ctx, const char *host, const char *user, const char 
     t->credential_calls++;
     if (t->credential_mode == 3)
         return 0;
+    if (strstr(question, "Private-key passphrase")) {
+        const char *passphrase =
+            t->credential_mode == 2 || (t->credential_mode == 4 && t->credential_calls == 1)
+                ? "wrong-passphrase"
+                : "test-passphrase";
+        snprintf(response, size, "%s", passphrase);
+        return 1;
+    }
     const char *password = t->credential_mode == 2       ? "wrong-password"
                            : !strcmp(user, "dsisshdest") ? "destination-test-only"
                                                          : "dsissh-test-only";
@@ -146,6 +154,19 @@ int main(void) {
     if (rc)
         fprintf(stderr, "Ed25519 login failed: %s\n", error);
     assert(!rc && strstr(t.out, "ED25519_OK"));
+    strcpy(p.key, "local/test-client-ed25519-ctr");
+    t = (Test){0};
+    assert(!run(&p, "test-passphrase", path, &t, "printf ENCRYPTED_ED_OK", error));
+    assert(strstr(t.out, "ENCRYPTED_ED_OK"));
+    t = (Test){.credential_mode = 4};
+    assert(!run(&p, "", path, &t, "true", error) && t.credential_calls == 2);
+    t = (Test){.credential_mode = 2};
+    assert(run(&p, "", path, &t, "true", error) < 0 && t.credential_calls == 3 &&
+           strstr(error, "passphrase"));
+    t = (Test){.credential_mode = 3};
+    assert(run(&p, "", path, &t, "true", error) < 0 && t.credential_calls == 1 &&
+           strstr(error, "cancelled"));
+    strcpy(p.key, "local/test-client-ed25519");
     SshRoute *route = calloc(1, sizeof *route);
     assert(route);
     route->count = 2;
@@ -162,6 +183,15 @@ int main(void) {
     if (rc)
         fprintf(stderr, "ProxyJump failed: %s\n", error);
     assert(!rc && strstr(t.out, "PROXYJUMP_OK"));
+    /* Encrypted identities prompt separately after checking each hop's host key. */
+    strcpy(route->endpoint[0].profile.key, "local/test-client-ed25519-ctr");
+    strcpy(route->endpoint[1].identities[1], "local/test-client-ed25519-cbc");
+    t = (Test){.credential_mode = 1};
+    t.start = ms(NULL);
+    assert(!ssh_run_route(route, "", path, &jump_hooks, "printf ENCRYPTED_JUMP_OK", error,
+                          sizeof error));
+    assert(t.credential_calls == 2 && strstr(t.out, "ENCRYPTED_JUMP_OK"));
+    strcpy(route->endpoint[1].identities[1], "local/test-client-ed25519");
     /* Rejected gateway key falls back to its password; target keeps key auth. */
     strcpy(route->endpoint[0].profile.key, "local/test-bad-server");
     t = (Test){.credential_mode = 1};

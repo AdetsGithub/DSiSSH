@@ -1121,8 +1121,8 @@ static void connect_config(const char *alias) {
             return;
         }
     }
-    /* Imported identities are unencrypted. Nonempty passphrases remain
-     * supported through the manual connection form for PEM identities. */
+    /* Encrypted OpenSSH identities ask for a passphrase after each hop's
+     * host-key check. Passphrases are never saved with the imported config. */
     queued = 0;
     int rc = ssh_run_route(route, "", hosts_path, &hooks, NULL, error, sizeof error);
     session_active = 0;
@@ -1220,13 +1220,15 @@ int main(void) {
 #endif
 #ifdef DSISSH_AUTH_PREVIEW
     char preview_secret[256] = {0};
-    if (!credential_prompt(NULL, "gateway.example", "gateway-user", "Password:", 0, preview_secret,
+    if (!credential_prompt(NULL, "gateway.example", "gateway-user",
+                           "Private-key passphrase:\r\ndsi_gateway", 0, preview_secret,
                            sizeof preview_secret))
         return 0;
     volatile char *wipe = preview_secret;
     for (size_t i = 0; i < sizeof preview_secret; i++)
         wipe[i] = 0;
-    if (!credential_prompt(NULL, "target.example", "target-user", "Password:", 0, preview_secret,
+    if (!credential_prompt(NULL, "target.example", "target-user",
+                           "Private-key passphrase:\r\ndsi_target", 0, preview_secret,
                            sizeof preview_secret))
         return 0;
     for (size_t i = 0; i < sizeof preview_secret; i++)
