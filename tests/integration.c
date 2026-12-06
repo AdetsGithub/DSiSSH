@@ -13,7 +13,7 @@ typedef struct {
     size_t used;
     const char *send;
     int interrupt_test;
-    int credential_mode, credential_calls;
+    int credential_mode, credential_calls, keyboard_challenges;
 } Test;
 static uint32_t ms(void *ctx) {
     Test *t = ctx;
@@ -31,6 +31,8 @@ static int tick(void *ctx) {
 }
 static void status(void *ctx, const char *s) {
     Test *t = ctx;
+    if (strstr(s, "Authenticating password challenge"))
+        t->keyboard_challenges++;
     if (strstr(s, "Authenticating"))
         t->auth++;
 }
@@ -232,6 +234,30 @@ int main(void) {
     t = (Test){.credential_mode = 3};
     assert(run(&p, "", path, &t, "true", error) < 0 && t.credential_calls == 1 &&
            strstr(error, "cancelled"));
+    p.port = 2226;
+    t = (Test){.credential_mode = 1, .accept = 1};
+    assert(!run(&p, "", path, &t, "printf BOTH_METHODS_OK", error));
+    assert(t.keyboard_challenges == 1 && t.credential_calls == 1 &&
+           strstr(t.out, "BOTH_METHODS_OK"));
+    p.port = 2227;
+    strcpy(p.key, "local/test-client-ed25519-ctr");
+    t = (Test){.credential_mode = 1, .accept = 1};
+    assert(!run(&p, "", path, &t, "printf KEY_AND_PASSWORD_OK", error));
+    assert(t.credential_calls == 2 && t.keyboard_challenges == 1 &&
+           strstr(t.out, "KEY_AND_PASSWORD_OK"));
+    route = calloc(1, sizeof *route);
+    assert(route);
+    route->count = 2;
+    route->endpoint[0].profile = p;
+    route->endpoint[1].profile = p;
+    route->endpoint[1].profile.port = 2222;
+    t = (Test){.credential_mode = 1};
+    t.start = ms(NULL);
+    assert(!ssh_run_route(route, "", path, &jump_hooks, "printf MFA_GATEWAY_JUMP_OK", error,
+                          sizeof error));
+    assert(t.credential_calls == 3 && t.keyboard_challenges == 1 &&
+           strstr(t.out, "MFA_GATEWAY_JUMP_OK"));
+    free(route);
     p.port = 2222;
     strcpy(p.key, "local/test-client-rsa");
     t = (Test){0};

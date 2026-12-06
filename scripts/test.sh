@@ -63,10 +63,20 @@ sed -e 's/Port 2222/Port 2225/' -e 's@sshd.pid@sshd-kbd.pid@' \
     -e 's/KbdInteractiveAuthentication no/KbdInteractiveAuthentication yes/' \
     -e 's/UsePAM no/UsePAM yes/' local/sshd-test.conf > local/sshd-kbd.conf
 /usr/sbin/sshd -f /work/local/sshd-kbd.conf -E /work/local/sshd-kbd.log
+# Advertise both password methods to verify keyboard-interactive is preferred.
+sed -e 's/Port 2225/Port 2226/' -e 's@sshd-kbd.pid@sshd-both.pid@' \
+    -e 's/PasswordAuthentication no/PasswordAuthentication yes/' \
+    local/sshd-kbd.conf > local/sshd-both.conf
+/usr/sbin/sshd -f /work/local/sshd-both.conf -E /work/local/sshd-both.log
+# A gateway that needs a valid key AND a PAM password, as opposed to either.
+sed -e 's/Port 2225/Port 2227/' -e 's@sshd-kbd.pid@sshd-multifactor.pid@' \
+    local/sshd-kbd.conf > local/sshd-multifactor.conf
+printf '\nAuthenticationMethods publickey,keyboard-interactive:pam\n' >> local/sshd-multifactor.conf
+/usr/sbin/sshd -f /work/local/sshd-multifactor.conf -E /work/local/sshd-multifactor.log
 rm -f local/idle-ready
 python3 tests/idle_server.py &
 idle_pid=$!
-trap 'kill "$idle_pid" "$(cat local/sshd.pid)" "$(cat local/sshd-kbd.pid)" 2>/dev/null || true' EXIT
+trap 'kill "$idle_pid" "$(cat local/sshd.pid)" "$(cat local/sshd-kbd.pid)" "$(cat local/sshd-both.pid)" "$(cat local/sshd-multifactor.pid)" 2>/dev/null || true' EXIT
 for attempt in $(seq 1 100); do [ ! -f local/idle-ready ] || break; sleep 0.01; done
 [ -f local/idle-ready ]
 cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude -Ithird_party/libssh2/include -I.cache/mbedtls/include source/ssh_client.c source/ssh_config.c source/ed25519_key.c source/openssh_bcrypt.c source/monocypher.c source/monocypher-ed25519.c source/profiles.c source/storage.c tests/fat_rename.c -Wl,--wrap=rename tests/integration.c build/native/libssh2/src/libssh2.a build/native/mbedtls/library/libmbedcrypto.a -o build/native/integration-test
