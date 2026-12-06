@@ -6,9 +6,9 @@
 typedef struct {
     int shift, symbols, ctrlPressed, altPressed;
     int release_modifiers, active, frames;
-    uint8_t *pixels;
+    uint16_t *pixels;
     const uint8_t (*font)[8];
 } TouchKeyboard;
-void touch_keyboard_init(TouchKeyboard *keyboard, uint8_t *pixels, const uint8_t font[256][8]);
+void touch_keyboard_init(TouchKeyboard *keyboard, uint16_t *pixels, const uint8_t font[256][8]);
 int touch_keyboard_update(TouchKeyboard *keyboard, int down, int held, int x, int y);
 #endif

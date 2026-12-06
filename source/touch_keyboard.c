@@ -1,5 +1,4 @@
 #include "touch_keyboard.h"
-#include <nds.h>
 #include <string.h>
 
 /* Palette entries 16..20 are independent of the status console palette. */
@@ -37,6 +36,11 @@ static int key_value(TouchKeyboard *k, int key) {
     }
     return c;
 }
+/* DS VRAM accepts halfword writes, including for an 8-bit bitmap. */
+static void pixel(TouchKeyboard *k, int x, int y, unsigned color) {
+    unsigned offset = y * 128 + x / 2, shift = (x & 1) * 8;
+    k->pixels[offset] = (k->pixels[offset] & ~(255u << shift)) | (color << shift);
+}
 static void render(TouchKeyboard *k) {
     for (int key = 0; key < 35; key++) {
         int row = key < 30 ? key / 10 : 3;
@@ -55,27 +59,22 @@ static void render(TouchKeyboard *k) {
         int bg = key == k->active ? 20 : selected ? 19 : c >= 256 || c < 32 ? 18 : 17;
         for (int y = y0; y < y0 + 40; y++)
             for (int x = x0; x < x1; x++)
-                k->pixels[y * 256 + x] = y == y0 || y == y0 + 39 || x == x0 || x == x1 - 1 ? 16 : bg;
+                pixel(k, x, y, y == y0 || y == y0 + 39 || x == x0 || x == x1 - 1 ? 16 : bg);
         char label[2] = {(char)c, 0};
         const char *s = c == SHIFT ? "Sft" : c == SYMBOLS ? (k->symbols ? "ABC" : "123") :
-                        c == CTRL ? "Ctl" : c == ALT ? "Alt" : c == '\b' ? "Del" :
+                        c == CTRL ? "Ctl" : c == ALT ? "Alt" : c == '\b' ? "Bsp" :
                         c == '\n' ? "Enter" : c == ' ' ? "Space" : label;
         int left = x0 + (x1 - x0 - (int)strlen(s) * 8) / 2;
         for (int i = 0; s[i]; i++)
             for (int y = 0; y < 8; y++)
                 for (int x = 0; x < 8; x++)
                     if (k->font[(unsigned char)s[i]][y] & (1 << (7 - x)))
-                        k->pixels[(y0 + 16 + y) * 256 + left + i * 8 + x] = 0;
+                        pixel(k, left + i * 8 + x, y0 + 16 + y, 0);
     }
 }
-void touch_keyboard_init(TouchKeyboard *k, uint8_t *pixels, const uint8_t font[256][8]) {
+void touch_keyboard_init(TouchKeyboard *k, uint16_t *pixels, const uint8_t font[256][8]) {
     memset(k, 0, sizeof *k);
     k->pixels = pixels; k->font = font; k->active = -1;
-    BG_PALETTE_SUB[16] = RGB15(3, 5, 7);
-    BG_PALETTE_SUB[17] = RGB15(25, 27, 29);
-    BG_PALETTE_SUB[18] = RGB15(17, 21, 25);
-    BG_PALETTE_SUB[19] = RGB15(12, 24, 20);
-    BG_PALETTE_SUB[20] = RGB15(31, 27, 15);
     render(k);
 }
 int touch_keyboard_update(TouchKeyboard *k, int down, int held, int x, int y) {

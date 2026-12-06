@@ -410,7 +410,12 @@ static void init_ui(void) {
     consoleSetWindow(&lower, 0, 0, 32, 4);
     bgSetPriority(lower.bgId, 0);
     bgSetPriority(keyboard_bg, 1);
-    touch_keyboard_init(keyboard, (uint8_t *)bgGetGfxPtr(keyboard_bg), glyphs);
+    BG_PALETTE_SUB[16] = RGB15(3, 5, 7);
+    BG_PALETTE_SUB[17] = RGB15(25, 27, 29);
+    BG_PALETTE_SUB[18] = RGB15(17, 21, 25);
+    BG_PALETTE_SUB[19] = RGB15(12, 24, 20);
+    BG_PALETTE_SUB[20] = RGB15(31, 27, 15);
+    touch_keyboard_init(keyboard, bgGetGfxPtr(keyboard_bg), glyphs);
     keysSetRepeat(BUTTON_INPUT_DELAY, BUTTON_INPUT_REPEAT);
     irqSet(IRQ_VBLANK, sample_buttons);
     irqEnable(IRQ_VBLANK);

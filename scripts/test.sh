@@ -11,6 +11,8 @@ build/native/terminal-test
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/terminal.c tests/terminal_scroll_test.c -o build/native/terminal-scroll-test
 build/native/terminal-scroll-test
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/button_input.c tests/button_input_test.c -o build/native/button-input-test
+cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/touch_keyboard.c tests/touch_keyboard_test.c -o build/native/touch-keyboard-test
+build/native/touch-keyboard-test
 build/native/button-input-test
 cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude source/profiles.c source/storage.c tests/fat_rename.c -Wl,--wrap=rename tests/profiles_test.c -o build/native/profiles-test
 build/native/profiles-test
