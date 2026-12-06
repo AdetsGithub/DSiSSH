@@ -6,6 +6,7 @@
 #include "ssh_config.h"
 #include "startup_log.h"
 #include "terminal.h"
+#include "touch_keyboard.h"
 #include <dswifi9.h>
 #include <fat.h>
 #include <nds.h>
@@ -20,7 +21,8 @@ static WifiProfile selected_network;
 static int have_selected_network, use_selected_network;
 static Terminal terminal;
 static PrintConsole lower;
-static Keyboard *keyboard;
+static TouchKeyboard touch_keyboard;
+static TouchKeyboard *keyboard = &touch_keyboard;
 static uint8_t glyphs[256][8];
 static uint16_t colors[16];
 static uint16_t *pixels;
@@ -29,7 +31,6 @@ static size_t queued;
 static int session_active;
 static int scroll_mode;
 static unsigned keys, pressed, held, raw_buttons;
-static unsigned shown_buttons = ~0u;
 static ButtonBuffer button_buffer;
 static uint32_t input_frames, button_events, touch_events;
 static int typed;
@@ -78,23 +79,18 @@ static void draw(void) {
         }
     }
     if (session_active) {
-        char info[40];
+        char info[33];
         if (terminal.mouse_modes)
-            snprintf(info, sizeof info, "%-31s", "Scroll: remote application");
-        else if (!terminal.history_count)
-            snprintf(info, sizeof info, "%-31s", "No scrollback yet");
-        else {
-            char position[32];
-            snprintf(position, sizeof position, "History: %d/%d lines", terminal.view,
+            snprintf(info, sizeof info, "%-32s", "Remote application");
+        else
+            snprintf(info, sizeof info, "History: %-5d / %-5d        ", terminal.view,
                      terminal.history_count);
-            snprintf(info, sizeof info, "%-31s", position);
-        }
         consoleSelect(&lower);
-        consoleSetCursor(&lower, 0, 5);
+        consoleSetCursor(&lower, 0, 0);
         consolePrintString(info);
-        consoleSetCursor(&lower, 0, 6);
-        consolePrintString(scroll_mode ? "[Scroll ON ] Tap to turn off    "
-                                       : "[Scroll OFF] Tap to turn on     ");
+        consoleSetCursor(&lower, 0, 2);
+        consolePrintString(scroll_mode ? "[Scroll ON ]  X: toggle          "
+                                       : "[Scroll OFF]  X: toggle          ");
     }
     terminal.dirty = 0;
 }
@@ -115,15 +111,13 @@ static void status(void *ctx, const char *s) {
     }
     consoleSelect(&lower);
     consoleClear();
-    shown_buttons = ~0u;
     /* Do not use stdio here. A worker can hold stdout/the libc lock while
      * waiting for hardware. Progress reporting must not wait for that lock. */
-    consolePrintString("DSiSSH " DSISSH_BUILD "\n");
-    consolePrintString(s);
-    consolePrintChar('\n');
-    if (session_active)
-        consolePrintString(
-            "A:Enter B:Esc R:Esc Y:Tab\nSELECT:Ctrl+C X:Scroll toggle\nL+Up/Down:scroll START:exit\n");
+    if (session_active) {
+        terminal.dirty = 1;
+    } else {
+        consolePrintString(s);
+    }
 }
 static void enqueue(const char *s, size_t n) {
     if (n <= sizeof queue - queued) {
@@ -164,7 +158,11 @@ static int tick(void *ctx) {
     input_frames++;
     if (pressed & ~KEY_TOUCH)
         button_events++;
-    typed = keyboardUpdate();
+    touchPosition touch = {0};
+    if (held & KEY_TOUCH)
+        touchRead(&touch);
+    typed = touch_keyboard_update(keyboard, pressed & KEY_TOUCH, held & KEY_TOUCH,
+                                  touch.px, touch.py);
     if (typed > 0)
         touch_events++;
     if (!session_active)
@@ -173,30 +171,10 @@ static int tick(void *ctx) {
         scroll_mode = !scroll_mode;
         terminal.dirty = 1;
     }
-    /* The touch control sits above the keyboard, with a second row of
-     * padding. It also makes scrolling usable if a shoulder switch fails. */
-    if (pressed & KEY_TOUCH) {
-        touchPosition touch;
-        touchRead(&touch);
-        if (touch.px < 240 && touch.py >= 48 && touch.py < 64) {
-            scroll_mode = !scroll_mode;
-            terminal.dirty = 1;
-            typed = 0;
-        }
-    }
-    /* Refresh even without terminal output so hardware input can be checked
-     * in an idle shell. No commands or credentials are displayed here. */
-    unsigned scroll_buttons = raw_buttons | ((sdk_held & BUTTON_INPUT_MASK) << 10);
-    if (shown_buttons != scroll_buttons) {
-        char info[40];
-        snprintf(info, sizeof info, "L:%-4s U:%-4s D:%-4s %03X/%03X ",
-                 raw_buttons & KEY_L ? "held" : "--", raw_buttons & KEY_UP ? "held" : "--",
-                 raw_buttons & KEY_DOWN ? "held" : "--", raw_buttons,
-                 sdk_held & BUTTON_INPUT_MASK);
-        consoleSelect(&lower);
-        consoleSetCursor(&lower, 0, 8);
-        consolePrintString(info);
-        shown_buttons = scroll_buttons;
+    /* Keep a touch alternative to X for consoles with unreliable buttons. */
+    if ((pressed & KEY_TOUCH) && touch.py < 32 && touch.px < 112) {
+        scroll_mode = !scroll_mode;
+        terminal.dirty = 1;
     }
     if (pressed & KEY_START)
         return -1;
@@ -263,7 +241,7 @@ static int tick(void *ctx) {
             c = '\r';
         if (c == '\b')
             c = 127;
-        if (keyboard->ctrlPressed) {
+        if (keyboard->ctrlPressed || (held & KEY_Y)) {
             if (c >= 'a' && c <= 'z')
                 c -= 32;
             if (c >= '@' && c <= '_')
@@ -376,7 +354,7 @@ static int choose_profile(SshProfile *list, int count) {
             text(line);
         }
         text(sel == total ? "> New connection\r\n" : "  New connection\r\n");
-        text("\r\nTouch arrows: select\r\nTouch Enter: open/edit\r\n");
+        text("\r\nD-pad: select\r\nTouch Enter: open/edit\r\n");
         draw();
         status(NULL, "Up/Down: select\nA or touch Enter: open/edit\nSTART: quit");
         if (tick(NULL) < 0)
@@ -391,7 +369,7 @@ static int choose_profile(SshProfile *list, int count) {
 }
 static void init_ui(void) {
     videoSetMode(MODE_0_2D);
-    videoSetModeSub(MODE_0_2D);
+    videoSetModeSub(MODE_5_2D);
     vramSetBankA(VRAM_A_MAIN_BG);
     vramSetBankC(VRAM_C_SUB_BG);
     lcdMainOnTop();
@@ -425,12 +403,14 @@ static void init_ui(void) {
             r = g = b = 10;
         colors[i] = RGB15(r, g, b) | BIT(15);
     }
-    consoleInit(&lower, 0, BgType_Text4bpp, BgSize_T_256x256, 31, 3, false, true);
-    consoleSetWindow(&lower, 0, 0, 32, 9);
-    keyboard = keyboardDemoInit();
-    keyboard->scrollSpeed = 0;
-    keyboardModifierModeSet(KeyboardModifiersStickOnce);
-    keyboardShow();
+    /* The bitmap occupies the first 48 KiB on screen. Console tiles start
+     * at 64 KiB; its map uses the off-screen tail of the bitmap at 62 KiB. */
+    int keyboard_bg = bgInitSub(3, BgType_Bmp8, BgSize_B8_256x256, 0, 0);
+    consoleInit(&lower, 0, BgType_Text4bpp, BgSize_T_256x256, 31, 4, false, true);
+    consoleSetWindow(&lower, 0, 0, 32, 4);
+    bgSetPriority(lower.bgId, 0);
+    bgSetPriority(keyboard_bg, 1);
+    touch_keyboard_init(keyboard, (uint8_t *)bgGetGfxPtr(keyboard_bg), glyphs);
     keysSetRepeat(BUTTON_INPUT_DELAY, BUTTON_INPUT_REPEAT);
     irqSet(IRQ_VBLANK, sample_buttons);
     irqEnable(IRQ_VBLANK);
