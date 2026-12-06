@@ -134,9 +134,9 @@ For hardware acceptance after changes, launch on the DSi, acquire an IP, log in,
 
 ## Deploy and roll back
 
-For another card, copy `dist/DSiSSH.nds` to `NDS/DSiSSH.nds`, the files from `sdroot/DSiSSH/` to `DSiSSH/`, and `dist/licenses/` to `DSiSSH/licenses/`. Preserve existing profiles, trust records and private keys.
+Copy `dist/DSiSSH.nds` to `NDS/DSiSSH.nds`, the files from `sdroot/DSiSSH/` to `DSiSSH/`, and `dist/licenses/` to `DSiSSH/licenses/`. Preserve existing profiles, trust records and private keys.
 
-The automated deployment helper is specific to the previously backed-up console card: label `4GB`, UUID `3555-1017`, size 3,965,190,144 bytes. It requires Python 3.11 or newer, `lsblk`, `findmnt` and `udisksctl`, plus access to the card through the local mount service.
+The automated deployment helper checks a configured target identity before writing. Review the UUID, device size and volume label in `scripts/deploy.py` before using it with your card. It requires Python 3.11 or newer, `lsblk`, `findmnt` and `udisksctl`, plus access to the card through the local mount service.
 
 ```sh
 ./scripts/deploy.py
@@ -154,7 +154,7 @@ Import additionally requires the host's `ssh-keygen` and `hostname` commands. It
 
 Preflight checks every alias with LAN probes forced both true and false before card writes; it does not contact remote hosts or execute config commands. Import copies config, all discovered supported key pairs and optional original `known_hosts` into `DSiSSH/ssh/`, writes the default user/identity list, and merges public trust into `DSiSSH/known_hosts`. It removes manual profiles matching the importing computer's local hostnames/addresses and username, including recovery copies. Source files remain unchanged, private keys are never staged in this repository, and the computer's SSH server is not reconfigured. Imported private keys are unencrypted on the card.
 
-Deployment records and any previous binary are stored in ignored `local/deployments/`. To roll back the application, copy the recorded `previous-DSiSSH.nds` to `NDS/DSiSSH.nds`; this rolls back the executable only. The original card backup for this setup is at `../DSi/sd-backup-2026-12-05/`.
+Deployment records and any previous binary are stored in ignored `local/deployments/`. To roll back the application, copy the recorded `previous-DSiSSH.nds` to `NDS/DSiSSH.nds`; this rolls back the executable only.
 
 ## Source and licences
 
