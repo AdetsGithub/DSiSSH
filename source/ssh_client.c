@@ -184,13 +184,13 @@ static LIBSSH2_USERAUTH_KBDINT_RESPONSE_FUNC(keyboard_auth) {
         crypto_wipe(response, sizeof response);
     }
 }
-static int password_fallback(Client *c) {
+static int password_fallback(Client *c, const char *methods) {
     const SshProfile *p = &c->endpoint->profile;
     if (!c->h->credential)
         return ssh_fail(c, "No configured identity accepted");
     phase(c, "Checking password authentication...");
-    char *methods;
-    while (!(methods = libssh2_userauth_list(c->s, p->user, (unsigned)strlen(p->user)))) {
+    while (!methods &&
+           !(methods = libssh2_userauth_list(c->s, p->user, (unsigned)strlen(p->user)))) {
         if (libssh2_userauth_authenticated(c->s))
             return 0;
         if (libssh2_session_last_errno(c->s) != LIBSSH2_ERROR_EAGAIN)
@@ -518,6 +518,27 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
             goto cleanup;
         const SshEndpoint *ep = &route->endpoint[hop];
         if (ep->identity_count || p->key[0]) {
+            /* Off-campus gateways may disable keys entirely. Discover that
+             * before asking for a passphrase or spending time deriving a key. */
+            const char *methods;
+            phase(c, "Checking authentication methods...");
+            while (!(methods = libssh2_userauth_list(c->s, p->user, (unsigned)strlen(p->user)))) {
+                if (libssh2_userauth_authenticated(c->s))
+                    break;
+                if (libssh2_session_last_errno(c->s) != LIBSSH2_ERROR_EAGAIN) {
+                    ssh_fail(c, "Authentication methods");
+                    goto cleanup;
+                }
+                if (wait_io(c) < 0)
+                    goto cleanup;
+            }
+            if (libssh2_userauth_authenticated(c->s))
+                continue;
+            if (!strstr(methods, "publickey")) {
+                if (password_fallback(c, methods) < 0)
+                    goto cleanup;
+                continue;
+            }
             int authenticated = 0;
             int count = ep->identity_count ? ep->identity_count : 1;
             for (int k = 0; k < count; k++) {
@@ -581,11 +602,11 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                 }
             }
             if (!authenticated) {
-                if (password_fallback(c) < 0)
+                if (password_fallback(c, NULL) < 0)
                     goto cleanup;
             }
         } else if (!password[0] && h->credential) {
-            if (password_fallback(c) < 0)
+            if (password_fallback(c, NULL) < 0)
                 goto cleanup;
         } else {
             RETRY(libssh2_userauth_password(c->s, p->user, password), "Authenticating password...");

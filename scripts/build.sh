@@ -3,7 +3,8 @@ set -euo pipefail
 cd /work
 cmake -S third_party/libssh2 -B build/libssh2 -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$PWD/ports/arm9.cmake" \
-  -DCMAKE_BUILD_TYPE=MinSizeRel -DCRYPTO_BACKEND=mbedTLS \
+  -DCMAKE_BUILD_TYPE=MinSizeRel \
+  -DCMAKE_PROJECT_libssh2_INCLUDE="$PWD/ports/libssh2-patches.cmake" -DCRYPTO_BACKEND=mbedTLS \
   -DMBEDTLS_INCLUDE_DIR="$BLOCKSDSEXT/mbedtls/include" \
   -DMBEDCRYPTO_LIBRARY="$BLOCKSDSEXT/mbedtls/lib/libmbedcrypto.a" \
   -DBUILD_SHARED_LIBS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF \

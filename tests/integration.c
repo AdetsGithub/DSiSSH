@@ -250,6 +250,23 @@ int main(void) {
     assert(run(&p, "", path, &t, "true", error) < 0);
     assert(!t.credential_calls && strstr(error, "127.0.0.1") &&
            strstr(error, "Too many authentication failures"));
+    p.port = 2229;
+    strcpy(p.key, "local/test-client-ed25519-ctr");
+    t = (Test){.credential_mode = 1, .accept = 1};
+    assert(!run(&p, "", path, &t, "printf PASSWORD_ONLY_OK", error));
+    assert(t.credential_calls == 1 && strstr(t.out, "PASSWORD_ONLY_OK"));
+    route = calloc(1, sizeof *route);
+    assert(route);
+    route->count = 2;
+    route->endpoint[0].profile = p;
+    route->endpoint[1].profile = p;
+    route->endpoint[1].profile.port = 2222;
+    t = (Test){.credential_mode = 1};
+    t.start = ms(NULL);
+    assert(!ssh_run_route(route, "", path, &jump_hooks, "printf PASSWORD_GATEWAY_JUMP_OK", error,
+                          sizeof error));
+    assert(t.credential_calls == 2 && strstr(t.out, "PASSWORD_GATEWAY_JUMP_OK"));
+    free(route);
     p.port = 2227;
     strcpy(p.key, "local/test-client-ed25519-ctr");
     t = (Test){.credential_mode = 1, .accept = 1};
