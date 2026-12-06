@@ -26,10 +26,12 @@ Touch keyboard: type, Enter, Backspace, Tab; sticky Ctrl/Alt
 D-pad: arrows; A: Enter; B (or R): Escape
 SELECT: send Ctrl+C (03), keeping SSH connected
 Hold Y while typing: Ctrl; hold X: Alt
-Hold left shoulder L+physical/touch Up/Down: scroll, 8 lines per step
-Or tap Scroll OFF above the keyboard to enable scrolling without holding L.
+Tap Scroll OFF above the keyboard to enable scrolling, 8 lines per step.
+Use the D-pad or touch Up/Down arrows without holding L.
 Tap Scroll ON again to restore ordinary arrows. This also works if L is not
-detected by the console.
+detected by the console, and is the confirmed method on the tested DSi.
+L+Up/Down is also supported when the shoulder button is detected; physical L
+detection has not been confirmed fixed on the tested console.
 Hold the D-pad direction to repeat.
 Mouse-aware apps (including Codex CLI) receive wheel events to scroll their own
 content. Otherwise, history shows earlier shell output. Alternate-screen app
@@ -133,12 +135,13 @@ VPN. DNS and individual cryptographic operations can briefly pause input.
 The server must be reachable and allow the selected authentication method.
 
 Direct Unlaunch launch, WPA2/IPv4, password login/command entry, password fallback
-and ProxyJump have been confirmed on the tested console. Startup-10 fixes cursor
-restoration after keyboard-protocol controls and corrects cursor-forward motion.
-Native tests and emulator replay cover this fix; physical retesting of the
-application-exit display issue remains pending. Build/emulator checks do not
-replace a physical launch/login test. Test Ctrl+C, arrows, full-screen programs,
-return to the shell and reconnection after changes.
+and ProxyJump have been confirmed on the tested console. On 6 December 2026,
+the user confirmed that startup-13 scrolling via the on-screen Scroll ON/OFF
+toggle works on the physical DSi. Physical L-button detection remains unverified.
+Native tests and emulator replay cover terminal cursor restoration and Ctrl+C;
+physical retesting of those issues remains pending. After changes, test Ctrl+C,
+ordinary arrows, scrolling on/off in the shell and full-screen programs, return
+to the shell and reconnection. Check the physical L shortcut separately.
 
 Build, import, deployment and emulator instructions are in the repository README
 and docs/DEVELOPMENT.md. Ordinary deployment preserves profiles/trust/keys;
