@@ -31,14 +31,12 @@ def preflight(source):
     for path in keys:
         if any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.' for c in path.name):
             raise ValueError('Unsupported identity filename')
-        public = path.with_name(path.name + '.pub')
-        actual = subprocess.run(['ssh-keygen', '-y', '-P', '', '-f', str(path)],
-                                capture_output=True, check=True).stdout.split()[:2]
-        if not public.is_file() or public.read_bytes().split()[:2] != actual:
-            raise ValueError(f'Public companion mismatch: {path.name}')
     user = pwd.getpwuid(os.getuid()).pw_name
     # This executable uses exactly the portable parser and Ed25519 loader that
     # the target uses; no network calls or Match shell commands are performed.
+    # Encrypted envelopes are checked against their embedded public key, without
+    # requesting a passphrase or writing a decrypted private key. Full private
+    # key consistency is verified by the DSi when unlocking at connection time.
     audit = subprocess.run([str(ROOT/'build/native/ssh-import-audit'),
                             str(source/'config'), str(source), user,
                             *map(str, keys)], capture_output=True, text=True)

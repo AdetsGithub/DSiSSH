@@ -2,8 +2,10 @@
  * Emits counts only; never emits private-key bytes or signatures. */
 #include "ed25519_key.h"
 #include "ssh_config.h"
+#include <mbedtls/base64.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 static int probe(void *ctx, const char *ip, unsigned port, unsigned ms) {
     (void)ip;
     (void)port;
@@ -33,14 +35,30 @@ int main(int argc, char **argv) {
         }
     free(r);
     for (int i = 4; i < argc; i++) {
-        Ed25519Key key;
-        if (ed25519_key_load(argv[i], &key, error, sizeof error)) {
+        uint8_t public_blob[51], companion[51];
+        int rc = ed25519_key_inspect(argv[i], public_blob, error, sizeof error);
+        if (rc != 0 && rc != 2) {
             fprintf(stderr, "Identity audit failed: %s\n", error);
             return 1;
         }
-        ed25519_key_wipe(&key);
+        char path[1024], type[32], encoded[128];
+        if (snprintf(path, sizeof path, "%s.pub", argv[i]) >= (int)sizeof path)
+            return 1;
+        FILE *pub = fopen(path, "r");
+        int fields = pub ? fscanf(pub, "%31s %127s", type, encoded) : 0;
+        if (pub)
+            fclose(pub);
+        size_t length = 0;
+        if (fields != 2 || strcmp(type, "ssh-ed25519") ||
+            mbedtls_base64_decode(companion, sizeof companion, &length, (const uint8_t *)encoded,
+                                  strlen(encoded)) ||
+            length != sizeof public_blob || memcmp(companion, public_blob, sizeof public_blob)) {
+            fprintf(stderr, "Public companion missing or mismatched\n");
+            return 1;
+        }
     }
-    printf("Audited %d config aliases (LAN reachable and fallback), %d Ed25519 identities\n", count,
-           argc - 4);
+    printf("Audited %d config aliases (LAN reachable and fallback), %d Ed25519 envelopes/public "
+           "companions (encrypted secrets checked on unlock)\n",
+           count, argc - 4);
     return 0;
 }

@@ -1,5 +1,6 @@
 """Exercise card import with disposable fixture data, never the user's keys."""
 import importlib.util
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,6 +12,26 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 class ImportTest(unittest.TestCase):
+    def test_encrypted_preflight_and_mismatched_public_key(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'local') as tmp:
+            source = Path(tmp)
+            (source/'config').write_text('Host test\n HostName 192.0.2.1\n User test\n IdentityFile ~/.ssh/identity\n')
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-a', '4',
+                            '-N', 'fixture-passphrase', '-f', str(source/'identity')], check=True)
+            before = (source/'identity').read_bytes()
+            plan = module.preflight(source)
+            self.assertEqual(len(plan['keys']), 1)
+            self.assertEqual((source/'identity').read_bytes(), before)
+            card = source/'card'
+            card.mkdir()
+            module.apply(plan, card)
+            self.assertEqual((card/'ssh/identity').read_bytes(), before)
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '',
+                            '-f', str(source/'other')], check=True)
+            (source/'identity.pub').write_bytes((source/'other.pub').read_bytes())
+            with self.assertRaisesRegex(ValueError, 'companion'):
+                module.preflight(source)
+
     def test_profiles_trust_and_verified_copy(self):
         with tempfile.TemporaryDirectory(dir=ROOT/'local') as tmp:
             source, card = Path(tmp)/'source', Path(tmp)/'card'

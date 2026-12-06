@@ -18,10 +18,10 @@ cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,un
 build/native/profiles-test
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/startup_log.c tests/startup_log_test.c -o build/native/startup-log-test
 build/native/startup-log-test
-python3 tests/import_ssh_test.py
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude source/ssh_config.c source/profiles.c source/storage.c tests/ssh_config_test.c -o build/native/config-test
 build/native/config-test
 cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude -I.cache/mbedtls/include source/ssh_config.c source/profiles.c source/storage.c source/ed25519_key.c source/openssh_bcrypt.c source/monocypher.c source/monocypher-ed25519.c tests/ssh_import_audit.c build/native/mbedtls/library/libmbedcrypto.a -o build/native/ssh-import-audit
+python3 tests/import_ssh_test.py
 id dsisshtest >/dev/null 2>&1 || useradd -m -s /bin/sh dsisshtest
 printf 'dsisshtest:dsissh-test-only\n' | chpasswd
 id dsisshdest >/dev/null 2>&1 || useradd -m -s /bin/sh dsisshdest
@@ -39,7 +39,7 @@ cc -g -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude -I
 build/native/ed25519-test
 ssh-keygen -lf local/test-server-key.pub -E sha256 | awk '{print $2}' > local/expected-fingerprint
 mkdir -p /home/dsisshtest/.ssh
-cat local/test-client-key.pub local/test-client-rsa.pub local/test-client-ed25519.pub > /home/dsisshtest/.ssh/authorized_keys
+cat local/test-client-key.pub local/test-client-rsa.pub local/test-client-ed25519.pub local/test-client-ed25519-ctr.pub local/test-client-ed25519-cbc.pub > /home/dsisshtest/.ssh/authorized_keys
 chown -R dsisshtest:dsisshtest /home/dsisshtest/.ssh
 chmod 700 /home/dsisshtest/.ssh; chmod 600 /home/dsisshtest/.ssh/authorized_keys
 cat > local/sshd-test.conf <<'CONFIG'
