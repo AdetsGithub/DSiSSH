@@ -4,9 +4,9 @@ DSiSSH (startup-14)
 Launch and connect
 ------------------
 Configure Wi-Fi in DSi System Settings (advanced settings for WPA2).
-Launch NDS/DSiSSH.nds from Unlaunch's file browser. This is the working method
-on the tested console. TWiLight Menu++ launch remains problematic there; if
-using it, press Y on the application and select DSi mode. DSi mode is required.
+Launch NDS/DSiSSH.nds from Unlaunch's file browser. This works on my DSi.
+I still have trouble launching through TWiLight Menu++; if you use it, press Y
+on the application and select DSi mode. DSi mode is required.
 
 At the eight-second Wi-Fi menu:
   A: DSi/WPA2 radio (automatic default)
@@ -29,33 +29,32 @@ Y: Tab; X: toggle scrolling with arrows
 Ctrl and Alt remain available as sticky touch-keyboard modifiers.
 Tap Scroll OFF above the keyboard to enable scrolling, 8 lines per step.
 Use the D-pad without holding L.
-Tap Scroll ON again to restore ordinary arrows. This also works if L is not
-detected by the console, and is the confirmed method on the tested DSi.
-L+Up/Down is also supported when the shoulder button is detected; physical L
-detection has not been confirmed fixed on the tested console.
+Tap Scroll ON again to restore ordinary arrows. This works without L and is
+the method I use on my DSi. L+Up/Down also scrolls when the shoulder button is
+detected, but I haven't confirmed a fix for L detection on my console.
 Hold the D-pad direction to repeat.
 Mouse-aware apps receive wheel events to scroll their own
 content. Otherwise, history shows earlier shell output. Alternate-screen app
-contents are not recorded locally. L+Down returns toward live view.
+contents are not recorded locally. Down in scrolling mode (or L+Down) returns
+toward the live screen.
 Typing or pressing A/B/R returns to live view.
 The keyboard has four tall rows, wide Space and Enter, and highlighted keys.
 Tap 123 for numbers and shell punctuation, ABC for letters. Sft changes the
 next character to uppercase or an alternate symbol. Ctl and Alt also apply to
 one character. Hold Bsp to erase repeatedly. Use Y for Tab and B/R for Escape.
-The compact status strip shows the history position or Remote application,
-and the scrolling toggle. Physical chords remain buffered during busy frames.
-Output above reserved footer rows is retained too. Test in the shell with
-seq 1 100, enable Scroll ON and press Up; Down returns toward offset 0.
+The strip above the keyboard shows the history position or Remote application
+and the scrolling toggle. Short button combinations are kept during busy frames.
+History also keeps output above reserved footer rows. To try scrolling, run
+seq 1 100 in the shell, turn Scroll ON and press Up. Down returns to live output.
 START: disconnect/cancel, or exit at host list
 In connection/password fields: A accepts, B cancels
 For touch Ctrl+C, tap Ctl, release, then tap c. Y plus touch c also works.
 The remote application decides how to handle Ctrl+C.
 
-The static dark theme keeps the full 32x24 terminal. Cyan marks headings and
-status text; teal highlights menu selections and latched keyboard modifiers.
-Pressed keys are amber; Scroll ON is green. Server-trust headings are amber
-and error messages red. Text labels and selection markers accompany colours.
-Remote prompts and application colours are controlled by the server.
+The terminal is 32x24 with a dark background. Headings and status text are cyan,
+selections and active modifiers teal, pressed keys amber and Scroll ON green.
+Host-key prompts are amber and errors red. Labels and selection markers stay
+visible alongside the colours. Remote programs choose their own colours.
 
 Host identity
 -------------
@@ -120,11 +119,11 @@ Profile/trust replacement uses recoverable .bak files.
 Wi-Fi troubleshooting
 ---------------------
 SD and radio initialization have 15-second watchdogs; association/IPv4 has a
-45-second deadline. The moving counter and key echo show input is responsive.
+45-second deadline. The counter and key echo should keep moving while you wait.
 If a driver stalls, power OFF before retrying: it may still hold locks.
 The app uses the native console SD interface and skips loader-patched DLDI.
-Association/IP queries run off the UI thread; packet-worker priority permits
-input/progress to run. Unlaunch Wi-Fi boot uses a separate software stack.
+Wi-Fi queries run in the background so the UI can keep accepting input.
+Unlaunch Wi-Fi boot uses a separate software stack.
 
 DSiSSH/wifi-startup.log records startup stages, Wi-Fi profile/AP counts, input
 counters and IPv4 status, when writable. Network passwords and typed commands
@@ -144,14 +143,16 @@ ASCII; other Unicode becomes '?'. One active terminal session. No SFTP or onboar
 VPN. DNS and individual cryptographic operations can briefly pause input.
 The server must be reachable and allow the selected authentication method.
 
-Direct Unlaunch launch, WPA2/IPv4, password login/command entry, password fallback
-and ProxyJump have been confirmed on the tested console. On 6 December 2026,
-the user confirmed that startup-13 scrolling via the on-screen Scroll ON/OFF
-toggle works on the physical DSi. Physical L-button detection remains unverified.
-Native tests and emulator replay cover terminal cursor restoration and Ctrl+C;
-physical retesting of those issues remains pending. After changes, test Ctrl+C,
-ordinary arrows, scrolling on/off in the shell and full-screen programs, return
-to the shell and reconnection. Check the physical L shortcut separately.
+On my DSi I've checked direct Unlaunch launch, WPA2/IPv4, password login,
+command entry, password fallback and ProxyJump. On 6 December 2026, I checked
+scrolling with the on-screen Scroll ON/OFF toggle in startup-13.
+I haven't confirmed a fix for physical L-button detection. This build is
+startup-14, with a larger keyboard that I still need to retest on hardware.
+
+Native and emulator tests cover cursor restoration and Ctrl+C. I still need
+to retest both on the DSi. After changes, my checklist is Ctrl+C, ordinary
+arrows, scrolling on/off in the shell and full-screen programs, returning to
+the shell and reconnecting. L needs a separate check.
 
 Build, import, deployment and emulator instructions are in the repository README
 and docs/DEVELOPMENT.md. Ordinary deployment preserves profiles/trust/keys;

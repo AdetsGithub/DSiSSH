@@ -1,21 +1,21 @@
 # DSiSSH
 
-A [BlocksDS](https://blocksds.skylyrac.net/) SSH terminal for the Nintendo DSi, using the console SD card and saved DSi Wi-Fi settings.
+DSiSSH is my SSH terminal for the Nintendo DSi. It uses [BlocksDS](https://blocksds.skylyrac.net/), the console’s SD card and saved DSi Wi-Fi settings.
 
 ![DSiSSH running a remote terminal on a Nintendo DSi, with shell output on the top screen and the touch keyboard on the bottom screen.](demo-img.jpeg)
 
 ## Use on the DSi
 
 1. Configure a working Wi-Fi connection in DSi System Settings (advanced settings for WPA2). The application requires **DSi mode**.
-2. Launch `NDS/DSiSSH.nds` from **Unlaunch's file browser**, the working launch method on the tested console. TWiLight Menu++ launch remains problematic there; if using it, press **Y** on the application and select **DSi mode**.
+2. Launch `NDS/DSiSSH.nds` from **Unlaunch's file browser**, which works on my DSi. I still have trouble launching it through TWiLight Menu++; if using it, press **Y** on the application and select **DSi mode**.
 3. At the eight-second Wi-Fi menu, **A** selects the DSi/WPA2 radio (also the automatic default), **X** selects the DS-compatible radio, and **R** opens a touch-keyboard test. DS-compatible mode supports existing open/WEP networks only. Do not change router security to test it.
 4. After Wi-Fi connects, choose a saved profile, an imported SSH alias, or **New connection**. With no saved profiles or imported aliases, the host/IP field opens immediately. In menus, use the D-pad, then **A** or touch Enter.
 5. For a manual connection, enter the host name or IPv4 address, port (normally 22), username and optional private-key path. Leave the key path blank for password authentication. Passwords and key passphrases are masked and never saved.
 6. Compare the displayed SHA-256 server fingerprint with one obtained independently from your server. **A** accepts and saves a new host; **B** rejects it. A changed key stops login. Each jump host is verified separately before authentication.
 7. Enter commands with the touch keyboard. **SELECT** sends Ctrl+C to the remote program; **START** disconnects.
-8. Press **X** to toggle scrolling, then use the D-pad. Press **X** again to restore ordinary arrow-key input. The **Scroll ON/OFF** touch control above the keyboard also toggles this mode and is hardware-confirmed on the tested console.
+8. Press **X** to toggle scrolling, then use the D-pad. Press **X** again to restore ordinary arrow-key input. The **Scroll ON/OFF** touch control above the keyboard also toggles this mode. This is the scrolling method I’ve checked on my DSi.
 
-The server must be reachable from the DSi's network, have SSH enabled, and permit the selected authentication method. For access away from home, provide the route through an external VPN-capable gateway or another existing network arrangement. Named SSH jump hosts are supported through imported config.
+The server must be reachable from the DSi's network, have SSH enabled, and permit the selected authentication method. For access away from home, you’ll need a network route to the server, such as a reachable jump host or a VPN gateway; the DSi has no VPN client. You can import named SSH jump hosts from your config.
 
 | Control | Action during an SSH session |
 | --- | --- |
@@ -34,11 +34,11 @@ In connection and password fields, **A** accepts and **B** cancels. With scrolli
 
 The keyboard uses four tall rows with a wide Space key and Enter key. Tap **123** for numbers and shell punctuation, and **ABC** to return to letters. **Sft** changes the next character to uppercase or an alternate symbol; **Ctl** and **Alt** also apply to the next character. Active modifiers and touched keys are highlighted. Hold **Bsp** to erase repeatedly. Use the D-pad for navigation, **Y** for Tab and **B/R** for Escape.
 
-The compact strip above the keyboard shows the history position (or `Remote application`) and the touch scrolling toggle. The toggle works independently of the L shoulder button. Output above reserved footer rows is retained too. To check, run `seq 1 100` in the shell, enable scrolling, then press Up; Down returns toward offset 0.
+The strip above the keyboard shows the history position (or `Remote application`) and the scrolling toggle. The toggle works without L. Scrollback also keeps output above reserved footer rows. To try it, run `seq 1 100`, enable scrolling and press Up; Down brings you back to the live screen.
 
 For touch Ctrl+C, tap **Ctrl**, release it, then tap **c**. Holding physical **Y** while tapping **c** also works. SELECT sends one ETX byte per press regardless of sticky modifiers. The remote application decides how to handle Ctrl+C.
 
-The static dark theme uses a soft ANSI palette with cyan headings and status text, teal menu selections, amber server-trust headings and red error messages. Keyboard labels stay light on dark keys; latched modifiers are teal and pressed keys amber. The scrolling indicator turns green when enabled. Labels and selection markers remain visible alongside the colours. Remote prompts and application colours are controlled by the server.
+Headings and status text are cyan, menu selections and active modifiers are teal, and pressed keys are amber. Host-key prompts are amber too; errors are red and Scroll ON is green. Labels and selection markers are visible as well as colours. Remote programs choose their own terminal colours.
 
 The terminal is 32 columns by 24 rows, with a VT100 subset, 16 colours, alternate screen, scrolling regions, cursor queries and 256 lines of scrollback. UTF-8 box drawing is approximated with ASCII; other Unicode becomes `?`. There is one active terminal session, no SFTP and no onboard VPN. DNS resolution and individual cryptographic operations can pause input briefly.
 
@@ -74,7 +74,7 @@ Supported config rules are:
 - `Match all` and the bounded TCP-probe form `Match host PATTERN exec "nc -z -w SECONDS IPv4 PORT"`, with a timeout of 1–5 seconds. The DSi performs the probe at connection time; it never executes a shell.
 - Named jump aliases, including nested aliases, up to **four SSH sessions total** (gateways plus destination). Each hop uses an authenticated `direct-tcpip` tunnel and performs its own host-key check; destination DNS resolution happens through the gateway.
 
-`~/.ssh/KEY_NAME` identity paths map to the imported directory. Comma-separated jumps and inline `user@host:port` jumps must be expressed as named `Host` blocks. Cycles and unsupported active directives fail visibly. This is a supported subset of OpenSSH config.
+`~/.ssh/KEY_NAME` identity paths map to the imported directory. Comma-separated jumps and inline `user@host:port` jumps must be expressed as named `Host` blocks. The client reports an error for cycles or unsupported active directives. It doesn’t implement the whole OpenSSH config format.
 
 If configured keys are rejected, the client checks the server's methods and requests that host's password. `IdentitiesOnly yes` restricts keys, not password login. Keyboard-interactive password challenges are also supported. Check the `user@alias` above each prompt: gateway and destination authenticate independently, and a gateway password is never automatically sent to a destination. Password fallback allows up to three attempts, **START** cancels, and time spent typing is excluded from the network timeout. Passwords are masked, never saved to config/profile/log files, and response buffers are cleared after use.
 
@@ -97,7 +97,7 @@ Selecting a saved manual profile opens its fields for editing. Saving a new prof
 
 ## Wi-Fi startup troubleshooting
 
-Startup labels SD access, radio initialization, association and IPv4 acquisition separately. SD/radio initialization has a 15-second watchdog; association and IPv4 acquisition have a 45-second deadline. Input and an elapsed-time counter remain active while waiting. If a driver stalls, **power off before retrying**: it may still hold locks.
+The startup screen shows which step it has reached: opening the SD card, initializing the radio, joining Wi-Fi or getting an IPv4 address. SD/radio initialization has a 15-second watchdog; association and IPv4 acquisition have a 45-second deadline. Input and an elapsed-time counter remain active while waiting. If a driver stalls, **power off before retrying**: it may still hold locks.
 
 The client mounts the native console `sd:` interface and skips the loader-patched DLDI probe, even if an older loader labels the card `fat:`. Radio association and IP queries run on a worker; the packet worker shares CPU priority with input and lwIP. Progress uses direct console output and independent hardware timers so a worker holding stdout or replacing a VBlank callback cannot stop the progress counter.
 
@@ -105,11 +105,11 @@ The client mounts the native console `sd:` interface and skips the loader-patche
 
 A log-open failure displays its errno, error text and native SD status; it does not imply a physical lock switch. Continuing without logging disables subsequent log attempts. After a connection timeout, **A** retries saved settings, **R** tests the keyboard, and **START** exits. A valid IPv4 address is sufficient to continue without a DNS server; use numeric SSH addresses in that case.
 
-Unlaunch's Wi-Fi boot uses a different software stack, so success there alone does not prove BlocksDS connectivity. Direct launch of this application from Unlaunch has connected with the DSi/WPA2 driver on the tested console; TWiLight launch still needs investigation.
+Unlaunch's Wi-Fi boot uses a different software stack, so success there alone does not prove BlocksDS connectivity. I can connect with the DSi/WPA2 driver when launching directly from Unlaunch. I still need to investigate the TWiLight launch problem.
 
 ## Build
 
-Requirements: Linux, Git and Docker accessible by your user. Run commands from the repository root. Initial builds need network access to fetch the image, packages and submodule.
+I build on Linux with Git and Docker. Your account needs permission to run Docker. Run these commands from the repository root; the first build downloads the image, packages and submodule.
 
 ```sh
 git submodule update --init --recursive
@@ -126,27 +126,29 @@ Outputs are `dist/DSiSSH.nds`, `dist/SHA256SUMS`, `dist/toolchain-packages.txt` 
 ./scripts/check.sh
 ```
 
-This runs native tests in an isolated, short-lived Docker container with disposable credentials and OpenSSH servers listening only on its loopback interface. It does not expose a network port or change this computer's SSH/PAM configuration. The first run also downloads the pinned Mbed TLS source.
+The tests run in a disposable Docker container. Test accounts and SSH/PAM configuration stay inside it, and the OpenSSH test servers listen only on the container’s loopback interface. The first run also downloads the pinned Mbed TLS source.
 
-Coverage includes terminal parsing and cursor restoration, storage recovery, startup logging, config routing, key parsing/signing, import fixtures, host trust, password/key/keyboard-interactive authentication, password fallback, ProxyJump, PTY input/size, Ctrl+C, cancellation and timeouts. Native tests use the same SSH code and Mbed TLS release/configuration as the target, with Linux entropy replacing the DSi hardware source. Terminal tests include 100,000 deterministic random bytes under ASan/UBSan.
+The suite checks terminal parsing and cursor restoration, storage recovery, startup logs, config routing, key loading and signing, and SSH import. Integration tests exercise host trust, authentication, password fallback, ProxyJump, PTY input and size, Ctrl+C, cancellation and timeouts. Native tests use the same SSH code and Mbed TLS release/configuration as the target, with Linux entropy replacing the DSi hardware source. Terminal tests include 100,000 deterministic random bytes under ASan/UBSan.
 
 See [development and emulator checks](docs/DEVELOPMENT.md) for the preview modes, screenshot scripts and source map. Emulator checks exercise actual UI code but cannot verify DSi SD/radio connectivity.
 
-On the tested physical console, direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump have been confirmed. The current application identifies itself as **startup-14** (larger keyboard; physical typing retest pending). On **6 December 2026**, the user confirmed that scrolling with the on-screen **Scroll ON/OFF** toggle works on the physical DSi. Use this method on the tested console; physical L-button detection has not been confirmed fixed after startup-12 reported `L:--` while the button was held. Native and emulator regressions also cover scroll routing, button transitions and returning to ordinary arrows. Application-exit display restoration and Ctrl+C retain native/emulator coverage; physical retesting of those issues remains pending.
+On my DSi, I’ve checked direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump. On **6 December 2026**, I also checked scrolling with the on-screen **Scroll ON/OFF** toggle in startup-13. That’s the method I use for scrolling.
 
-For hardware acceptance after changes, launch on the DSi, acquire an IP, log in, type commands, test SELECT/Ctrl+C and ordinary arrows, then toggle scrolling on and off in the shell and a full-screen app. Run `nano` and `tmux`, exit back to the shell and reconnect. Check the physical L shortcut separately. Build and native integration success alone do not establish these hardware results.
+The current build is **startup-14**, with a larger keyboard that I still need to retest on the DSi. I haven’t confirmed a fix for physical L-button detection: startup-12 showed `L:--` while I held L. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application. I still need to retest Ctrl+C and application-exit restoration on hardware.
+
+My hardware checklist after changes is to connect to Wi-Fi, log in, type a few commands and try SELECT/Ctrl+C and ordinary arrows. Then I toggle scrolling in the shell and a full-screen app, try `nano` and `tmux`, return to the shell and reconnect. L needs its own check. A passing build or native suite doesn’t tell me whether these work on the DSi.
 
 ## Deploy and roll back
 
 Copy `dist/DSiSSH.nds` to `NDS/DSiSSH.nds`, the files from `sdroot/DSiSSH/` to `DSiSSH/`, and `dist/licenses/` to `DSiSSH/licenses/`. Preserve existing profiles, trust records and private keys.
 
-The automated deployment helper checks a configured target identity before writing. Review the UUID, device size and volume label in `scripts/deploy.py` before using it with your card. It requires Python 3.11 or newer, `lsblk`, `findmnt` and `udisksctl`, plus access to the card through the local mount service.
+The deployment helper is configured for my SD card. Change the UUID, device size and volume label in `scripts/deploy.py` before using it with yours; see [my card notes](CARD_NOTES.md). It requires Python 3.11 or newer, `lsblk`, `findmnt` and `udisksctl`, plus access to the card through the local mount service.
 
 ```sh
 ./scripts/deploy.py
 ```
 
-It verifies the build checksum, card identity and launcher files, mounts writable if needed, copies the application/help/licences, checks read-back hashes, flushes writes and unmounts the card. Ordinary deployment preserves profiles, trust and private keys. No NAND or whole-card flash is performed.
+The helper checks the build checksum, card identity and launcher files before copying the ROM, help and licences. It mounts the card writable if needed, reads the copied files back to check their hashes, flushes writes and unmounts. It leaves profiles, host trust and private keys in place and doesn’t write to NAND or flash the whole card.
 
 To import SSH config and identities as part of deployment, first run `./scripts/check.sh` to build the production parser/key-audit executable, then:
 
@@ -154,9 +156,9 @@ To import SSH config and identities as part of deployment, first run `./scripts/
 python3 scripts/deploy.py --import-ssh ~/.ssh
 ```
 
-Import additionally requires the host's `ssh-keygen` and `hostname` commands. Its current preflight accepts **1–12 unencrypted OpenSSH Ed25519 identities** with matching `.pub` companions and a `config` containing explicit aliases. Although manual login supports PEM keys, this importer audits every discovered private key with the Ed25519 loader and rejects other formats or encrypted keys. Use a directory containing only the supported files if your usual `.ssh` directory includes other identities.
+Import additionally requires the host's `ssh-keygen` and `hostname` commands. The importer accepts **1–12 unencrypted OpenSSH Ed25519 identities** with matching `.pub` companions and a `config` containing explicit aliases. Although manual login supports PEM keys, this importer audits every discovered private key with the Ed25519 loader and rejects other formats or encrypted keys. Use a directory containing only the supported files if your usual `.ssh` directory includes other identities.
 
-Preflight checks every alias with LAN probes forced both true and false before card writes; it does not contact remote hosts or execute config commands. Import copies config, all discovered supported key pairs and optional original `known_hosts` into `DSiSSH/ssh/`, writes the default user/identity list, and merges public trust into `DSiSSH/known_hosts`. It removes manual profiles matching the importing computer's local hostnames/addresses and username, including recovery copies. Source files remain unchanged, private keys are never staged in this repository, and the computer's SSH server is not reconfigured. Imported private keys are unencrypted on the card.
+Before writing to the card, the importer checks each alias with both possible LAN-probe results; it does not contact remote hosts or execute config commands. Import copies config, all discovered supported key pairs and optional original `known_hosts` into `DSiSSH/ssh/`, writes the default user/identity list, and merges public trust into `DSiSSH/known_hosts`. It removes manual profiles matching the importing computer's local hostnames/addresses and username, including recovery copies. Source files remain unchanged, private keys are never staged in this repository, and the computer's SSH server is not reconfigured. Imported private keys are unencrypted on the card.
 
 Deployment records and any previous binary are stored in ignored `local/deployments/`. To roll back the application, copy the recorded `previous-DSiSSH.nds` to `NDS/DSiSSH.nds`; this rolls back the executable only.
 
