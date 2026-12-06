@@ -87,15 +87,32 @@ static void draw(void) {
                      terminal.history_count);
         consoleSelect(&lower);
         consoleSetCursor(&lower, 0, 0);
+        consoleSetColor(&lower, CONSOLE_CYAN);
         consolePrintString(info);
+        consoleSetColor(&lower, CONSOLE_LIGHT_GRAY);
         consoleSetCursor(&lower, 0, 2);
+        consoleSetColor(&lower, scroll_mode ? CONSOLE_LIGHT_GREEN : CONSOLE_GRAY);
         consolePrintString(scroll_mode ? "[Scroll ON ]  X: toggle          "
                                        : "[Scroll OFF]  X: toggle          ");
+        consoleSetColor(&lower, CONSOLE_LIGHT_GRAY);
     }
     terminal.dirty = 0;
 }
 static void text(const char *s) {
     term_feed(&terminal, s, strlen(s));
+}
+/* Local UI styles always reset before returning to ordinary terminal text. */
+static void heading(const char *s) {
+    text("\033[96m");
+    text(s);
+    text("\033[0m");
+}
+static void menu_row(const char *s, int selected) {
+    text(selected ? "\033[30;46m" : "\033[0m");
+    /* Extend the selection to the right edge before the line advances. */
+    text("\033[2K");
+    text(s);
+    text("\033[0m");
 }
 static void screen(const char *s) {
     term_init(&terminal);
@@ -116,7 +133,9 @@ static void status(void *ctx, const char *s) {
     if (session_active) {
         terminal.dirty = 1;
     } else {
+        consoleSetColor(&lower, CONSOLE_CYAN);
         consolePrintString(s);
+        consoleSetColor(&lower, CONSOLE_LIGHT_GRAY);
     }
 }
 static void enqueue(const char *s, size_t n) {
@@ -279,7 +298,7 @@ static int prompt(const char *label, char *value, size_t size, int secret) {
     status(NULL, "Type using touch keyboard.\nA/Enter: accept  B/START: cancel");
     for (;;) {
         term_init(&terminal);
-        text(label);
+        heading(label);
         text("\r\n\r\n");
         if (secret) {
             for (size_t i = 0; i < len; i++)
@@ -305,10 +324,10 @@ static int prompt(const char *label, char *value, size_t size, int secret) {
 }
 static int trust(void *ctx, const char *host, const char *fingerprint) {
     (void)ctx;
-    screen("New SSH server\r\n\r\n");
+    screen("\033[93mNew SSH server\033[0m\r\n\r\n");
     text(host);
     text("\r\n\r\n");
-    text(fingerprint);
+    heading(fingerprint);
     text("\r\n\r\nCompare with your server's\r\nfingerprint before accepting.\r\n\r\nA: trust and "
          "save\r\nB: reject");
     draw();
@@ -331,6 +350,17 @@ static void acknowledge(const char *msg) {
             break;
     }
 }
+static void acknowledge_error(const char *msg) {
+    status(NULL, "Attention  A: continue");
+    term_init(&terminal);
+    text("\033[91m");
+    text(msg);
+    text("\033[0m");
+    draw();
+    do {
+        tick(NULL);
+    } while (!(pressed & KEY_A));
+}
 static int choose_profile(SshProfile *list, int count) {
     /* A first-time user has nothing to select. Open the host field while the
      * on-screen keyboard is visible rather than silently discarding typing. */
@@ -339,7 +369,7 @@ static int choose_profile(SshProfile *list, int count) {
     int sel = 0;
     for (;;) {
         term_init(&terminal);
-        text("DSiSSH - choose host\r\n\r\n");
+        heading("DSiSSH - choose host\r\n\r\n");
         int total = count + config_count;
         /* Scroll a long host list while keeping controls visible. */
         int first = sel >= 15 ? sel - 14 : 0;
@@ -351,9 +381,9 @@ static int choose_profile(SshProfile *list, int count) {
             else
                 snprintf(line, sizeof line, "%c %.28s\r\n", sel == i ? '>' : ' ',
                          config_aliases[i - count]);
-            text(line);
+            menu_row(line, sel == i);
         }
-        text(sel == total ? "> New connection\r\n" : "  New connection\r\n");
+        menu_row(sel == total ? "> New connection\r\n" : "  New connection\r\n", sel == total);
         text("\r\nD-pad: select\r\nTouch Enter: open/edit\r\n");
         draw();
         status(NULL, "Up/Down: select\nA or touch Enter: open/edit\nSTART: quit");
@@ -412,15 +442,16 @@ static void init_ui(void) {
     consoleSetWindow(&lower, 0, 0, 32, 4);
     bgSetPriority(lower.bgId, 0);
     bgSetPriority(keyboard_bg, 1);
-    /* The SDK console uses ANSI entries 0..15; keyboard colours are separate. */
+    /* The SDK font uses entry 15 of each 16-colour palette bank. */
     for (int i = 0; i < 16; i++)
-        BG_PALETTE_SUB[i] = colors[i];
+        BG_PALETTE_SUB[i * 16 + 15] = colors[i];
+    BG_PALETTE_SUB[0] = colors[0];
     BG_PALETTE_SUB[16] = RGB15(2, 3, 4);   /* Key gutters */
     BG_PALETTE_SUB[17] = RGB15(7, 9, 12);  /* Letter keys */
     BG_PALETTE_SUB[18] = RGB15(10, 13, 17); /* Function keys */
     BG_PALETTE_SUB[19] = RGB15(7, 22, 20); /* Latched modifier */
-    BG_PALETTE_SUB[20] = RGB15(29, 23, 12);/* Press feedback */
-    BG_PALETTE_SUB[21] = RGB15(28, 29, 30);/* Key labels */
+    BG_PALETTE_SUB[20] = RGB15(29, 23, 12); /* Press feedback */
+    BG_PALETTE_SUB[21] = RGB15(28, 29, 30); /* Key labels */
     touch_keyboard_init(keyboard, bgGetGfxPtr(keyboard_bg), glyphs);
     keysSetRepeat(BUTTON_INPUT_DELAY, BUTTON_INPUT_REPEAT);
     irqSet(IRQ_VBLANK, sample_buttons);
@@ -462,7 +493,7 @@ static int open_sd(void) {
     sd_done = sd_ok = 0;
     cothread_t worker = cothread_create(sd_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
-        acknowledge("Cannot create SD worker.\r\nPower off and restart.");
+        acknowledge_error("Cannot create SD worker.\r\nPower off and restart.");
         return 0;
     }
     cothread_set_priority(worker, -1);
@@ -497,7 +528,7 @@ static int open_sd(void) {
         cothread_yield_irq(IRQ_VBLANK);
     cothread_delete(worker);
     if (!sd_ok)
-        acknowledge("Cannot access or create DSiSSH\r\ndirectory on the console SD.");
+        acknowledge_error("Cannot access or create DSiSSH\r\ndirectory on the console SD.");
     return sd_ok;
 }
 
@@ -750,7 +781,7 @@ static int connect_saved(int profiles) {
     wifi_progress("Starting network scan", start, profiles, 0);
     cothread_t worker = cothread_create(connection_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
-        acknowledge("Cannot create connection worker.");
+        acknowledge_error("Cannot create connection worker.");
         return 0;
     }
     int cancelled = 0, previous = -1;
@@ -883,7 +914,7 @@ static int wifi_start(void) {
                  "Startup logging unavailable.\r\nError %d: %s\r\nNative SD flags: "
                  "0x%02x\r\n\r\nA: continue without logging.",
                  wifi_trace.error, strerror(wifi_trace.error), sd_flags);
-        acknowledge(error);
+        acknowledge_error(error);
     }
     use_selected_network = have_selected_network && dsi_radio;
     wifi_init_flags = dsi_radio ? WIFI_ATTEMPT_DSI_MODE : WIFI_DS_MODE_ONLY;
@@ -894,7 +925,7 @@ static int wifi_start(void) {
     wifi_init_done = wifi_init_ok = 0;
     cothread_t worker = cothread_create(wifi_init_worker, NULL, 16 * 1024, 0);
     if (worker < 0) {
-        acknowledge("Could not create Wi-Fi worker.\r\nPower off and restart.");
+        acknowledge_error("Could not create Wi-Fi worker.\r\nPower off and restart.");
         return 0;
     }
     /* lwIP threads inherit this worker's priority: keep it at main's 0. */
@@ -932,7 +963,7 @@ static int wifi_start(void) {
     cothread_delete(worker);
     if (!wifi_init_ok) {
         wifi_log("Hardware initialization returned failure");
-        acknowledge("Wi-Fi initialization failed.\r\nPower off and restart.\r\nLog: "
+        acknowledge_error("Wi-Fi initialization failed.\r\nPower off and restart.\r\nLog: "
                     "DSiSSH/wifi-startup.log");
         return 0;
     }
@@ -942,7 +973,7 @@ static int wifi_start(void) {
     wifi_log(message);
     poll_checkpoint(1);
     if (profiles <= 0 && !use_selected_network) {
-        acknowledge("No saved Wi-Fi profiles found.\r\n\r\nConfigure a connection in\r\nDSi System "
+        acknowledge_error("No saved Wi-Fi profiles found.\r\n\r\nConfigure a connection in\r\nDSi System "
                     "Settings. Unlaunch\r\nWi-Fi boot is a separate stack.\r\n\r\nLog: "
                     "DSiSSH/wifi-startup.log");
         return 0;
@@ -977,7 +1008,7 @@ static void network_scheduling_preview(void) {
     status(NULL, "Network work (0s)\nSTART: cancel");
     cothread_t worker = cothread_create(busy_packet_worker, NULL, 8192, 0);
     if (worker < 0) {
-        acknowledge("Could not create test worker.");
+        acknowledge_error("Could not create test worker.");
         return;
     }
     cothread_set_priority(worker, 32); /* The pinned DSWiFi request. */
@@ -1027,7 +1058,7 @@ static int choose_identity(SshEndpoint *endpoint, const char *suggested) {
     }
     for (;;) {
         term_init(&terminal);
-        text("Choose SSH identity for\r\n");
+        heading("Choose SSH identity for\r\n");
         text(endpoint->alias);
         text("\r\nNo IdentityFile in this rule.\r\n\r\n");
         for (int i = 0; i < endpoint->identity_count; i++) {
@@ -1035,7 +1066,7 @@ static int choose_identity(SshEndpoint *endpoint, const char *suggested) {
             char line[80];
             snprintf(line, sizeof line, "%c %.28s\r\n", selected == i ? '>' : ' ',
                      base ? base + 1 : endpoint->identities[i]);
-            text(line);
+            menu_row(line, selected == i);
         }
         draw();
         status(NULL, "Up/Down: choose identity\nA or touch Enter: use key\nSTART: cancel");
@@ -1065,7 +1096,7 @@ static int credential_prompt(void *ctx, const char *host, const char *user, cons
 static void connect_config(const char *alias) {
     SshRoute *route = calloc(1, sizeof *route);
     if (!route) {
-        acknowledge("Out of memory.");
+        acknowledge_error("Out of memory.");
         return;
     }
     SshHooks hooks = {tick, millis, status, trust, output, input, NULL, credential_prompt};
@@ -1073,7 +1104,7 @@ static void connect_config(const char *alias) {
     status(NULL, "Resolving SSH config...\nChecking LAN reachability...");
     if (ssh_config_route(config_path, ssh_dir, config_user, alias, ssh_probe_tcp, &hooks, route,
                          error, sizeof error)) {
-        acknowledge(error);
+        acknowledge_error(error);
         free(route);
         return;
     }
@@ -1097,7 +1128,10 @@ static void connect_config(const char *alias) {
     session_active = 0;
     queued = 0;
     free(route);
-    acknowledge(rc < 0 ? error : "Disconnected.\r\nA: choose another host");
+    if (rc < 0)
+        acknowledge_error(error);
+    else
+        acknowledge("Disconnected.\r\nA: choose another host");
 }
 
 #ifdef DSISSH_SCROLL_PREVIEW
@@ -1303,7 +1337,7 @@ int main(void) {
     screen("DSiSSH " DSISSH_BUILD "\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
-        acknowledge("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
+        acknowledge_error("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
                     "press Y and choose\r\nDSi mode. Then launch again.\r\n");
         return 1;
     }
@@ -1354,7 +1388,7 @@ int main(void) {
         char *end;
         unsigned long number = strtoul(port, &end, 10);
         if (*end || !port[0] || number < 1 || number > 65535) {
-            acknowledge("Invalid port.\r\nUse 1 through 65535.");
+            acknowledge_error("Invalid port.\r\nUse 1 through 65535.");
             continue;
         }
         profile.port = (unsigned)number;
@@ -1365,7 +1399,7 @@ int main(void) {
                     profile.key, sizeof profile.key, 0))
             continue;
         if (!profile_valid(&profile)) {
-            acknowledge("Host and username are required.");
+            acknowledge_error("Host and username are required.");
             continue;
         }
         char secret[256] = {0};
@@ -1385,7 +1419,7 @@ int main(void) {
             profiles[selected] = profile;
         }
         if (profiles_save(profiles_path, profiles, count))
-            acknowledge("Could not save connection profile.\r\nLogin can still continue.");
+            acknowledge_error("Could not save connection profile.\r\nLogin can still continue.");
         queued = 0;
         SshHooks hooks = {tick, millis, status, trust, output, input, NULL, credential_prompt};
         char error[256];
@@ -1397,7 +1431,7 @@ int main(void) {
         session_active = 0;
         queued = 0;
         if (result < 0)
-            acknowledge(error);
+            acknowledge_error(error);
         else
             acknowledge("Disconnected.\r\nA: choose another host");
     }
