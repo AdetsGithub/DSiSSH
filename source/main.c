@@ -396,13 +396,15 @@ static void init_ui(void) {
     videoSetMode(MODE_5_2D);
     int bg = bgInit(3, BgType_Bmp16, BgSize_B16_256x256, 0, 0);
     pixels = bgGetGfxPtr(bg);
-    for (int i = 0; i < 16; i++) {
-        int v = (i & 8) ? 31 : 21;
-        int r = (i & 1) ? v : 0, g = (i & 2) ? v : 0, b = (i & 4) ? v : 0;
-        if (i == 8)
-            r = g = b = 10;
-        colors[i] = RGB15(r, g, b) | BIT(15);
-    }
+    /* Static RGB5 theme: retain ANSI colour meanings without extra draw work. */
+    static const uint8_t theme[16][3] = {
+        {2, 3, 4},    {25, 9, 10},  {11, 24, 16}, {27, 22, 12},
+        {12, 17, 27}, {22, 14, 25}, {10, 23, 25}, {26, 27, 28},
+        {13, 15, 17}, {31, 14, 14}, {16, 29, 20}, {31, 27, 17},
+        {17, 22, 31}, {28, 19, 31}, {16, 29, 30}, {30, 31, 31},
+    };
+    for (int i = 0; i < 16; i++)
+        colors[i] = RGB15(theme[i][0], theme[i][1], theme[i][2]) | BIT(15);
     /* The bitmap occupies the first 48 KiB on screen. Console tiles start
      * at 64 KiB; its map uses the off-screen tail of the bitmap at 62 KiB. */
     int keyboard_bg = bgInitSub(3, BgType_Bmp8, BgSize_B8_256x256, 0, 0);
@@ -410,11 +412,15 @@ static void init_ui(void) {
     consoleSetWindow(&lower, 0, 0, 32, 4);
     bgSetPriority(lower.bgId, 0);
     bgSetPriority(keyboard_bg, 1);
-    BG_PALETTE_SUB[16] = RGB15(3, 5, 7);
-    BG_PALETTE_SUB[17] = RGB15(25, 27, 29);
-    BG_PALETTE_SUB[18] = RGB15(17, 21, 25);
-    BG_PALETTE_SUB[19] = RGB15(12, 24, 20);
-    BG_PALETTE_SUB[20] = RGB15(31, 27, 15);
+    /* The SDK console uses ANSI entries 0..15; keyboard colours are separate. */
+    for (int i = 0; i < 16; i++)
+        BG_PALETTE_SUB[i] = colors[i];
+    BG_PALETTE_SUB[16] = RGB15(2, 3, 4);   /* Key gutters */
+    BG_PALETTE_SUB[17] = RGB15(7, 9, 12);  /* Letter keys */
+    BG_PALETTE_SUB[18] = RGB15(10, 13, 17); /* Function keys */
+    BG_PALETTE_SUB[19] = RGB15(7, 22, 20); /* Latched modifier */
+    BG_PALETTE_SUB[20] = RGB15(29, 23, 12);/* Press feedback */
+    BG_PALETTE_SUB[21] = RGB15(28, 29, 30);/* Key labels */
     touch_keyboard_init(keyboard, bgGetGfxPtr(keyboard_bg), glyphs);
     keysSetRepeat(BUTTON_INPUT_DELAY, BUTTON_INPUT_REPEAT);
     irqSet(IRQ_VBLANK, sample_buttons);

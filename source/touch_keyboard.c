@@ -1,7 +1,7 @@
 #include "touch_keyboard.h"
 #include <string.h>
 
-/* Palette entries 16..20 are independent of the status console palette. */
+/* Palette entries 16..21 are independent of the status console palette. */
 enum { SHIFT = 256, SYMBOLS, CTRL, ALT };
 static const char letters[3][11] = {"qwertyuiop", "asdfghjkl\b", "^zxcvbnm./"};
 static const char symbols[3][11] = {"1234567890", "`~\\|:;\"'?\b", "^[]{}<>-_="};
@@ -69,7 +69,7 @@ static void render(TouchKeyboard *k) {
             for (int y = 0; y < 8; y++)
                 for (int x = 0; x < 8; x++)
                     if (k->font[(unsigned char)s[i]][y] & (1 << (7 - x)))
-                        pixel(k, left + i * 8 + x, y0 + 16 + y, 0);
+                        pixel(k, left + i * 8 + x, y0 + 16 + y, selected || key == k->active ? 16 : 21);
     }
 }
 void touch_keyboard_init(TouchKeyboard *k, uint16_t *pixels, const uint8_t font[256][8]) {
