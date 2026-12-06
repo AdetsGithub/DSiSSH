@@ -1,5 +1,7 @@
 """Exercise card import with disposable fixture data, never the user's keys."""
+import base64
 import importlib.util
+import struct
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,29 @@ class ImportTest(unittest.TestCase):
             subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-a', '4',
                             '-N', 'fixture-passphrase', '-f', str(source/'identity')], check=True)
             before = (source/'identity').read_bytes()
+            raw = bytearray(base64.b64decode(b''.join(before.splitlines()[1:-1])))
+            # Reject unsupported ciphers and excessive work before prompting.
+            invalid_cipher = raw.replace(b'aes256-ctr', b'aes128-ctr', 1)
+            pos = 15
+            for _ in range(2):
+                n = struct.unpack_from('>I', raw, pos)[0]
+                pos += 4 + n
+            options = pos + 4
+            salt_len = struct.unpack_from('>I', raw, options)[0]
+            for rounds in (0, 1025):
+                invalid_rounds = bytearray(raw)
+                struct.pack_into('>I', invalid_rounds, options + 4 + salt_len, rounds)
+                encoded = base64.encodebytes(invalid_rounds)
+                (source/'identity').write_bytes(before.splitlines()[0] + b'\n' + encoded +
+                                               before.splitlines()[-1] + b'\n')
+                with self.assertRaisesRegex(ValueError, 'bcrypt'):
+                    module.preflight(source)
+            (source/'identity').write_bytes(before.splitlines()[0] + b'\n' +
+                                           base64.encodebytes(invalid_cipher) +
+                                           before.splitlines()[-1] + b'\n')
+            with self.assertRaisesRegex(ValueError, 'cipher'):
+                module.preflight(source)
+            (source/'identity').write_bytes(before)
             plan = module.preflight(source)
             self.assertEqual(len(plan['keys']), 1)
             self.assertEqual((source/'identity').read_bytes(), before)
