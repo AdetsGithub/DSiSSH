@@ -30,13 +30,13 @@ The server must be reachable from the DSi's network, have SSH enabled, and permi
 | Hold left shoulder L + physical or touch Up / Down | Scroll when L is detected; hold D-pad to repeat |
 | START | Disconnect or cancel; exit at host list |
 
-In connection and password fields, **A** accepts and **B** cancels. With scrolling enabled, Up browses local shell history and Down returns toward the live screen, eight lines per step. Typing or pressing A/B/R returns to the live screen. When an application requests mouse capture (including Codex CLI's full-screen transcript), scrolling sends wheel events so the application scrolls its own content. Other alternate-screen apps can browse earlier shell history; their alternate-screen contents are not recorded locally.
+In connection and password fields, **A** accepts and **B** cancels. With scrolling enabled, Up browses local shell history and Down returns toward the live screen, eight lines per step. Typing or pressing A/B/R returns to the live screen. When an application requests mouse capture, scrolling sends wheel events so the application scrolls its own content. Other alternate-screen apps can browse earlier shell history; their alternate-screen contents are not recorded locally.
 
 The lower screen shows `History: offset/available lines`, `No scrollback yet`, or `Scroll: remote application`. The on-screen toggle works independently of the L shoulder button. The last status row shows the live L/Up/Down states; physical L detection remains unverified on the tested console. Output above reserved footer rows is retained too. To check, run `seq 1 100` in the shell, enable scrolling, then press Up; Down returns toward offset 0.
 
 For touch Ctrl+C, tap **Ctrl**, release it, then tap **c**. Holding physical **Y** while tapping **c** also works. SELECT sends one ETX byte per press regardless of sticky modifiers. The remote application decides how to handle Ctrl+C.
 
-The terminal is 32 columns by 24 rows, with a VT100 subset, 16 colours, alternate screen, scrolling regions, cursor queries and 256 lines of scrollback. UTF-8 box drawing is approximated with ASCII; other Unicode becomes `?`. There is one active terminal session, no SFTP, no SSH-agent forwarding and no onboard VPN. DNS resolution and individual cryptographic operations can pause input briefly.
+The terminal is 32 columns by 24 rows, with a VT100 subset, 16 colours, alternate screen, scrolling regions, cursor queries and 256 lines of scrollback. UTF-8 box drawing is approximated with ASCII; other Unicode becomes `?`. There is one active terminal session, no SFTP and no onboard VPN. DNS resolution and individual cryptographic operations can pause input briefly.
 
 ## Keys and server identity
 

@@ -33,7 +33,7 @@ detected by the console, and is the confirmed method on the tested DSi.
 L+Up/Down is also supported when the shoulder button is detected; physical L
 detection has not been confirmed fixed on the tested console.
 Hold the D-pad direction to repeat.
-Mouse-aware apps (including Codex CLI) receive wheel events to scroll their own
+Mouse-aware apps receive wheel events to scroll their own
 content. Otherwise, history shows earlier shell output. Alternate-screen app
 contents are not recorded locally. L+Down returns toward live view.
 Typing or pressing A/B/R returns to live view.
@@ -63,7 +63,7 @@ Private keys and authentication
 -------------------------------
 Manual connections support RSA/ECDSA PEM keys (including encrypted RSA PEM) and
 unencrypted OpenSSH Ed25519 keys. Keep each .pub companion beside its key.
-Encrypted OpenSSH keys, security-token keys and agent forwarding are unsupported.
+Encrypted OpenSSH keys and security-token keys are unsupported.
 For example, create a dedicated passphrase-protected key on your computer:
   ssh-keygen -t rsa -b 3072 -m PEM -f dsi_rsa
 Install dsi_rsa.pub in the server account's authorized_keys through a trusted
@@ -75,7 +75,7 @@ Imported SSH setup
 ------------------
 Select a config alias from the host menu. Imported config, private/public keys
 and original known_hosts are in DSiSSH/ssh/. The deployment importer currently
-accepts only unencrypted OpenSSH Ed25519 key pairs. No agent is copied/forwarded.
+accepts only unencrypted OpenSSH Ed25519 key pairs.
 Explicit IdentityFile and IdentitiesOnly rules are honored; without IdentityFile,
 choose an imported key from the picker. ~/.ssh/KEY_NAME maps to this directory.
 

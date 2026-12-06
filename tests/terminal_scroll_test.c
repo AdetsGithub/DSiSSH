@@ -23,7 +23,7 @@ int main(void) {
     char out[128];
     assert(term_scroll_input(&t, 8, out, sizeof out) == 0 && t.view == 8);
     assert(term_scroll_input(&t, -8, out, sizeof out) == 0 && t.view == 0);
-    /* Codex's full-screen setup: alternate screen, mouse capture, SGR.
+    /* Full-screen application setup: alternate screen, mouse capture, SGR.
      * The remote app redraws its own transcript; shell history must not move. */
     feed("\033[?1049h\033[?1007l\033[?1000h\033[?1002h\033[?1003h\033[?1006h");
     assert(t.alt && t.mouse_modes && t.mouse_sgr);
