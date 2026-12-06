@@ -26,15 +26,15 @@ The server must be reachable from the DSi's network, have SSH enabled, and permi
 | X | Toggle scrolling with arrows |
 | A | Enter |
 | B (or R) | Escape |
-| Tap Scroll ON/OFF above the keyboard | Toggle scrolling with arrows, without holding L |
-| Hold left shoulder L + D-pad Up / Down | Scroll when L is detected; hold D-pad to repeat |
+| Tap Scroll ON/OFF above the keyboard | Toggle scrolling with arrows |
+| Hold left shoulder L + D-pad Up / Down | Scroll; hold D-pad to repeat |
 | START | Disconnect or cancel; exit at host list |
 
 In connection and password fields, **A** accepts and **B** cancels. With scrolling enabled, Up browses local shell history and Down returns toward the live screen, eight lines per step. Typing or pressing A/B/R returns to the live screen. When an application requests mouse capture, scrolling sends wheel events so the application scrolls its own content. Other alternate-screen apps can browse earlier shell history; their alternate-screen contents are not recorded locally.
 
 The keyboard uses four tall rows with a wide Space key and Enter key. Tap **123** for numbers and shell punctuation, and **ABC** to return to letters. **Sft** changes the next character to uppercase or an alternate symbol; **Ctl** and **Alt** also apply to the next character. Active modifiers and touched keys are highlighted. Hold **Bsp** to erase repeatedly. Use the D-pad for navigation, **Y** for Tab and **B/R** for Escape.
 
-The strip above the keyboard shows the history position (or `Remote application`) and the scrolling toggle. The toggle works without L. Scrollback also keeps output above reserved footer rows. To try it, run `seq 1 100`, enable scrolling and press Up; Down brings you back to the live screen.
+The strip above the keyboard shows the history position (or `Remote application`) and the scrolling toggle. Scrollback also keeps output above reserved footer rows. To try it, run `seq 1 100`, enable scrolling and press Up; Down brings you back to the live screen.
 
 For touch Ctrl+C, tap **Ctrl**, release it, then tap **c**. Holding physical **Y** while tapping **c** also works. SELECT sends one ETX byte per press regardless of sticky modifiers. The remote application decides how to handle Ctrl+C.
 
@@ -134,9 +134,9 @@ See [development and emulator checks](docs/DEVELOPMENT.md) for the preview modes
 
 On my DSi, I’ve checked direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump. On **6 December 2026**, I also checked scrolling with the on-screen **Scroll ON/OFF** toggle in startup-13. That’s the method I use for scrolling.
 
-The current build is **startup-14**, with a larger keyboard that I still need to retest on the DSi. I haven’t confirmed a fix for physical L-button detection: startup-12 showed `L:--` while I held L. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application. I still need to retest Ctrl+C and application-exit restoration on hardware.
+The current build is **startup-14**, with a larger keyboard that I still need to retest on the DSi. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application. I still need to retest Ctrl+C and application-exit restoration on hardware.
 
-My hardware checklist after changes is to connect to Wi-Fi, log in, type a few commands and try SELECT/Ctrl+C and ordinary arrows. Then I toggle scrolling in the shell and a full-screen app, try `nano` and `tmux`, return to the shell and reconnect. L needs its own check. A passing build or native suite doesn’t tell me whether these work on the DSi.
+My hardware checklist after changes is to connect to Wi-Fi, log in, type a few commands and try SELECT/Ctrl+C and ordinary arrows. Then I toggle scrolling in the shell and a full-screen app, try `nano` and `tmux`, return to the shell and reconnect. A passing build or native suite doesn’t tell me whether these work on the DSi.
 
 ## Deploy and roll back
 

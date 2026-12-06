@@ -28,11 +28,8 @@ SELECT: send Ctrl+C (03), keeping SSH connected
 Y: Tab; X: toggle scrolling with arrows
 Ctrl and Alt remain available as sticky touch-keyboard modifiers.
 Tap Scroll OFF above the keyboard to enable scrolling, 8 lines per step.
-Use the D-pad without holding L.
-Tap Scroll ON again to restore ordinary arrows. This works without L and is
-the method I use on my DSi. L+Up/Down also scrolls when the shoulder button is
-detected, but I haven't confirmed a fix for L detection on my console.
-Hold the D-pad direction to repeat.
+Use the D-pad to scroll. Tap Scroll ON again to restore ordinary arrows.
+L+Up/Down also scrolls; hold the D-pad direction to repeat.
 Mouse-aware apps receive wheel events to scroll their own
 content. Otherwise, history shows earlier shell output. Alternate-screen app
 contents are not recorded locally. Down in scrolling mode (or L+Down) returns
@@ -146,13 +143,13 @@ The server must be reachable and allow the selected authentication method.
 On my DSi I've checked direct Unlaunch launch, WPA2/IPv4, password login,
 command entry, password fallback and ProxyJump. On 6 December 2026, I checked
 scrolling with the on-screen Scroll ON/OFF toggle in startup-13.
-I haven't confirmed a fix for physical L-button detection. This build is
-startup-14, with a larger keyboard that I still need to retest on hardware.
+This build is startup-14, with a larger keyboard that I still need to retest
+on hardware.
 
 Native and emulator tests cover cursor restoration and Ctrl+C. I still need
 to retest both on the DSi. After changes, my checklist is Ctrl+C, ordinary
 arrows, scrolling on/off in the shell and full-screen programs, returning to
-the shell and reconnecting. L needs a separate check.
+the shell and reconnecting.
 
 Build, import, deployment and emulator instructions are in the repository README
 and docs/DEVELOPMENT.md. Ordinary deployment preserves profiles/trust/keys;

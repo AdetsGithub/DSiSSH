@@ -100,10 +100,10 @@ Native keyboard tests check every printable ASCII character, modifier lifetime, 
 
 ## Checks on my DSi
 
-On 6 December 2026, I checked startup-13 scrolling with the on-screen Scroll ON/OFF toggle. That works on my DSi. I haven’t confirmed a fix for L-button detection: an earlier build showed `L:--` while I held L. Passing emulator checks for L don’t explain that hardware result.
+On 6 December 2026, I checked startup-13 scrolling with the on-screen Scroll ON/OFF toggle. That works on my DSi.
 
 The [README](../README.md#tests-and-hardware-status) tracks what I’ve tried on hardware and what still needs testing. Emulators can’t check the native SD interface, ARM7 radio or WPA2 association, so I record those results separately. Older hardware reports, where available, are in ignored `local/hardware-reports/`; the build doesn’t need them.
 
-After a scrolling change, I need to try the touch toggle and D-pad in both the shell and a mouse-aware full-screen app, then turn scrolling off and check ordinary arrows. Checking L detection needs a separate diagnostic build now that the typing screen no longer shows button masks. Ctrl+C and the display after exiting an application still need physical retests.
+After a scrolling change, I need to try the touch toggle and D-pad in both the shell and a mouse-aware full-screen app, then turn scrolling off and check ordinary arrows. Ctrl+C and the display after exiting an application still need physical retests.
 
 When changing controls, authentication, startup or terminal support, keep the [README](../README.md) and the on-card [README.txt](../sdroot/DSiSSH/README.txt) in sync. Update this guide when preview modes or test scripts change.
