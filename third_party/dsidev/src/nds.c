@@ -26,9 +26,15 @@ static struct {
     struct sockaddr_in server;
     char app[65], revision[65], running_path[DDEV_PATH];
     int reported_ready;
+    uint32_t failure_since;
+    int failing;
 } net;
 
 static void disconnect(int failed) {
+    if (failed && !net.failing) {
+        net.failure_since = net.clock;
+        net.failing = 1;
+    }
     if (net.socket >= 0)
         close(net.socket);
     net.socket = -1;
@@ -202,6 +208,15 @@ void ddev_nds_tick(void) {
         return;
     net.busy = 1;
     net.clock = (uint32_t)(systemCounterGetTicks() * 1000 / (BUS_CLOCK / 64));
+    (void)Wifi_AssocStatus();
+    /* The SDK's DONE state can retain an IPv4 address after radio loss. */
+    if (net.failing && net.clock - net.failure_since >= 30000) {
+        disconnect(0);
+        Wifi_DisconnectAP();
+        Wifi_AutoConnect();
+        net.failure_since = net.clock;
+        net.next_poll = net.clock + 1000;
+    }
     if (!Wifi_GetIP()) {
         if (net.phase)
             disconnect(1);
@@ -308,6 +323,7 @@ void ddev_nds_tick(void) {
         if (rc > 0) {
             disconnect(0);
             net.backoff = 1000;
+            net.failing = 0;
             net.tx_n = 0;
             net.next_poll =
                 net.clock + (net.reply_id || net.clock - net.last_job < 2000 ? 0 : 2000);
