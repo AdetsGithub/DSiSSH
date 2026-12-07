@@ -81,23 +81,28 @@ int ddev_boot_recover(char *path, size_t capacity) {
 
 /* DSWiFi's PRNG has only 32 bits of state. A durable, authenticated counter
  * prevents session reuse across resets without depending on that entropy. */
-static uint64_t counter_value(const char *name, const uint8_t key[32]) {
+static int counter_value(const char *name, const uint8_t key[32], uint64_t *count) {
     uint8_t data[40], mac[32];
     FILE *f = fopen(name, "rb");
     if (!f)
-        return 0;
+        return errno;
     int good = fread(data, sizeof data, 1, f) == 1;
     fclose(f);
     if (!good)
-        return 0;
+        return EIO;
     ddev_hmac(key, "counter", data, 8, NULL, 0, mac);
     if (!ddev_equal(mac, data + 8, 32))
-        return 0;
-    return (uint64_t)ddev_u32(data) << 32 | ddev_u32(data + 4);
+        return EBADMSG;
+    *count = (uint64_t)ddev_u32(data) << 32 | ddev_u32(data + 4);
+    return 0;
 }
 int ddev_boot_nonce(const uint8_t key[32], uint8_t nonce[16]) {
     const char *name = "sd:/DSiDev/session", *temporary = "sd:/DSiDev/session.tmp";
-    uint64_t count = counter_value(name, key), other = counter_value(temporary, key);
+    uint64_t count = 0, other = 0;
+    int first = counter_value(name, key, &count), second = counter_value(temporary, key, &other);
+    /* Never silently reset a damaged counter and reuse an authenticated session. */
+    if (first && second && (first != ENOENT || second != ENOENT))
+        return EBADMSG;
     if (other > count)
         count = other;
     if (count == UINT64_MAX)
