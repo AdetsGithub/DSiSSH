@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 #include "ddev_boot.h"
 #include "ddev_crypto.h"
+#include "ddev_storage.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -27,12 +28,15 @@ static int save(const char *name, const char *path) {
         rc = errno;
     if (fclose(f) && !rc)
         rc = EIO;
-    if (!rc && rename(temporary, name))
-        rc = errno;
+    if (!rc)
+        rc = ddev_replace(temporary, name);
     return rc;
 }
 static int load(const char *name, char *path, size_t capacity) {
     unsigned char data[272], digest[32];
+    int recovery = ddev_restore(name);
+    if (recovery)
+        return recovery;
     FILE *f = fopen(name, "rb");
     if (!f)
         return errno;
@@ -83,6 +87,9 @@ int ddev_boot_recover(char *path, size_t capacity) {
  * prevents session reuse across resets without depending on that entropy. */
 static int counter_value(const char *name, const uint8_t key[32], uint64_t *count) {
     uint8_t data[40], mac[32];
+    int recovery = ddev_restore(name);
+    if (recovery)
+        return recovery;
     FILE *f = fopen(name, "rb");
     if (!f)
         return errno;
@@ -122,8 +129,8 @@ int ddev_boot_nonce(const uint8_t key[32], uint8_t nonce[16]) {
         rc = errno;
     if (fclose(f) && !rc)
         rc = EIO;
-    if (!rc && rename(temporary, name))
-        rc = errno;
+    if (!rc)
+        rc = ddev_replace(temporary, name);
     if (rc)
         return rc;
     ddev_hmac(key, "session", data, 8, NULL, 0, mac);

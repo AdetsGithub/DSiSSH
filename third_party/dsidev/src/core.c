@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include "ddev.h"
+#include "ddev_storage.h"
 #include <dirent.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -65,7 +66,15 @@ static int path_argument(Ddev *d, const uint8_t **p, size_t *n, char out[DDEV_PA
     return rc;
 }
 static int mkdirs(char *path) {
-    for (char *p = path + 1;; p++) {
+    /* A mounted FAT volume is not a directory to create ("sd:" is invalid to mkdir). */
+    char *start = path + 1;
+    char *drive = strchr(path, ':');
+    if (drive) {
+        if (drive[1] != '/' || !drive[2])
+            return EINVAL;
+        start = drive + 2;
+    }
+    for (char *p = start;; p++) {
         if (*p == '/' || !*p) {
             char c = *p;
             *p = 0;
@@ -84,6 +93,8 @@ static int mkdirs(char *path) {
 }
 int ddev_init(Ddev *d, const char *root, const DdevHooks *hooks) {
     memset(d, 0, sizeof *d);
+    if (!root[0])
+        return EINVAL;
     if (strlen(root) > 64)
         return ENAMETOOLONG;
     strcpy(d->root, root);
@@ -143,6 +154,8 @@ int ddev_execute(Ddev *d, const uint8_t *p, size_t n, uint8_t *out, size_t *out_
         if (lstat(d->temporary, &st) == 0 && S_ISLNK(st.st_mode))
             return EACCES;
 #endif
+        if ((rc = ddev_restore(d->target)))
+            return rc;
         d->writer = fopen(d->temporary, "wb");
         if (!d->writer)
             return errno;
@@ -174,16 +187,15 @@ int ddev_execute(Ddev *d, const uint8_t *p, size_t n, uint8_t *out, size_t *out_
         }
         if (rc)
             return rc;
-        /* rename replacement may fail on a particular FAT implementation: never unlink target. */
-        if (rename(d->temporary, d->target))
-            return errno;
-        return 0;
+        return ddev_replace(d->temporary, d->target);
     }
     case DDEV_READ: {
         if ((rc = path_argument(d, &p, &n, path)))
             return rc;
         if (n != 4)
             return EINVAL;
+        if ((rc = ddev_restore(path)))
+            return rc;
         FILE *f = fopen(path, "rb");
         if (!f)
             return errno;

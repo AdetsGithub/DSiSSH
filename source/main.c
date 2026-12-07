@@ -1569,8 +1569,12 @@ static int development_main(void) {
     if (!Wifi_InitDefault(INIT_ONLY | WIFI_ATTEMPT_DSI_MODE))
         return 1;
     DdevHooks hooks = {ddev_nds_launch, development_test, development_capture, NULL};
-    if (ddev_nds_init("DSiSSH", DSISSH_DEV_REVISION, &hooks)) {
-        acknowledge_error("Missing sd:/DSiDev/agent.cfg");
+    int dev_error = ddev_nds_init("DSiSSH", DSISSH_DEV_REVISION, &hooks);
+    if (dev_error) {
+        char message[256];
+        snprintf(message, sizeof message, "DSiDev: %s\r\nError %d: %s", ddev_nds_startup_stage(),
+                 dev_error, strerror(dev_error));
+        acknowledge_error(message);
         return 1;
     }
     text("Waiting for laptop.\r\nL+R+SELECT: stop agent.\r\n");

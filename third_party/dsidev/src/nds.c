@@ -25,6 +25,7 @@ static struct {
     int socket, phase, enabled, nonce_ready, busy;
     struct sockaddr_in server;
     char app[65], revision[65], running_path[DDEV_PATH];
+    const char *startup_stage;
     int reported_ready;
     uint32_t failure_since;
     int failing;
@@ -55,12 +56,15 @@ int ddev_nds_init(const char *application, const char *revision, const DdevHooks
     memset(&net, 0, sizeof net);
     net.socket = -1;
     net.backoff = 1000;
+    net.startup_stage = "application identity";
     if (strlen(application) > 64 || strlen(revision) > 64)
         return EINVAL;
     char address[64], port[16], key[80];
+    net.startup_stage = "open sd:/DSiDev/agent.cfg";
     FILE *f = fopen("sd:/DSiDev/agent.cfg", "r");
     if (!f)
-        return ENOENT;
+        return errno ? errno : EIO;
+    net.startup_stage = "read pairing config";
     int good = fgets(address, sizeof address, f) && fgets(port, sizeof port, f) &&
                fgets(key, sizeof key, f);
     fclose(f);
@@ -68,6 +72,7 @@ int ddev_nds_init(const char *application, const char *revision, const DdevHooks
         return EINVAL;
     address[strcspn(address, "\r\n")] = 0;
     key[strcspn(key, "\r\n")] = 0;
+    net.startup_stage = "parse host address/port/key";
     char *end;
     unsigned long number = strtoul(port, &end, 10);
     if (!number || number > 65535 || (*end != '\n' && *end != '\r' && *end))
@@ -85,6 +90,7 @@ int ddev_nds_init(const char *application, const char *revision, const DdevHooks
     net.server.sin_port = htons((uint16_t)number);
     if (inet_pton(AF_INET, address, &net.server.sin_addr) != 1)
         return EINVAL;
+    net.startup_stage = "prepare sd:/DSiDev/work";
     int rc = ddev_init(&net.core, "sd:/DSiDev/work", hooks);
     if (rc)
         return rc;
@@ -96,6 +102,7 @@ int ddev_nds_init(const char *application, const char *revision, const DdevHooks
         strcpy(net.running_path, __system_argv->argv[0]);
     if (!strcmp(application, "launcher"))
         (void)ddev_boot_recover(net.core.launch_path, sizeof net.core.launch_path);
+    net.startup_stage = "write session counter";
     rc = ddev_boot_nonce(net.key, net.nonce);
     if (rc)
         return rc;
@@ -106,7 +113,11 @@ int ddev_nds_init(const char *application, const char *revision, const DdevHooks
 #endif
     net.sequence_lo = 1;
     net.enabled = 1;
+    net.startup_stage = "ready";
     return 0;
+}
+const char *ddev_nds_startup_stage(void) {
+    return net.startup_stage ? net.startup_stage : "not initialized";
 }
 int ddev_nds_enabled(void) { return net.enabled; }
 int ddev_nds_testing(void) { return net.enabled && net.core.testing; }
