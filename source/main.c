@@ -181,8 +181,6 @@ static int tick(void *ctx) {
      * stale A/B repeats must not reset a physical L+arrow scroll to live. */
     keys = (keysDownRepeat() & ~BUTTON_INPUT_MASK) | physical.keys | pressed;
     input_frames++;
-    if (pressed & ~KEY_TOUCH)
-        button_events++;
 #ifdef DSISSH_DEV_AGENT
     if (ddev_nds_enabled()) {
         ddev_nds_tick();
@@ -203,6 +201,8 @@ static int tick(void *ctx) {
 #ifdef DSISSH_DEV_AGENT
 development_input_ready:
 #endif
+    if (pressed & ~KEY_TOUCH)
+        button_events++;
     if (typed > 0)
         touch_events++;
     if (!session_active)
@@ -1527,7 +1527,7 @@ static int development_test(const char *name, char *result, size_t capacity) {
         unsigned buttons = button_events - development_buttons;
         unsigned touches = touch_events - development_touches;
         snprintf(result, capacity, "{\"buttons\":%u,\"touches\":%u}", buttons, touches);
-        return buttons || touches ? 0 : EIO;
+        return buttons && touches ? 0 : EIO;
     }
     if (!strcmp(name, "smoke")) {
         development_buttons = button_events;
@@ -1568,7 +1568,7 @@ static int development_main(void) {
     screen("DSiDev development edition\r\n");
     if (!Wifi_InitDefault(INIT_ONLY | WIFI_ATTEMPT_DSI_MODE))
         return 1;
-    DdevHooks hooks = {ddev_nds_launch, development_test, development_capture};
+    DdevHooks hooks = {ddev_nds_launch, development_test, development_capture, NULL};
     if (ddev_nds_init("DSiSSH", DSISSH_DEV_REVISION, &hooks)) {
         acknowledge_error("Missing sd:/DSiDev/agent.cfg");
         return 1;
