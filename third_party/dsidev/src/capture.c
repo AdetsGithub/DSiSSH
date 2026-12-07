@@ -30,9 +30,11 @@ static uint16_t sample(unsigned engine, unsigned bg, unsigned x, unsigned y) {
     if ((mode == 0) || (mode == 5 && bg < 2)) {
         unsigned size = control >> 14, width = (size & 1) ? 512 : 256,
                  height = (size & 2) ? 512 : 256;
-        volatile uint16_t *scroll = (volatile uint16_t *)(registers + 0x10 + 4 * bg);
-        x = (x + scroll[0]) & (width - 1);
-        y = (y + scroll[1]) & (height - 1);
+        /* BG scroll registers are write-only. Use the SDK's 24.8 shadows,
+         * including the keyboard's negative Y offset on the sub engine. */
+        const BgState *state = &bgState[engine * 4 + bg];
+        x = (x + (unsigned)(state->scrollX >> 8)) & (width - 1);
+        y = (y + (unsigned)(state->scrollY >> 8)) & (height - 1);
         unsigned block = (x / 256) + (y / 256) * (width / 256);
         uintptr_t map = base + ((control >> 8) & 31) * 2048;
         uint16_t tile =
