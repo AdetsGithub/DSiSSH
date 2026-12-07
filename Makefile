@@ -10,10 +10,4 @@ LIBS := -lssh2 -lmbedcrypto -ldswifi9 -lnds9
 LIBDIRS := build/deps $(BLOCKSDSEXT)/mbedtls $(BLOCKSDS)/libs/dswifi $(BLOCKSDS)/libs/libnds
 CFLAGS += -std=gnu11 -Wextra
 LDFLAGS += -Wl,--wrap=dldiGetInternal -Wl,--wrap=cothread_set_priority
-ifeq ($(DSISSH_DEV),1)
-NAME := DSiSSH-dev
-SOURCEDIRS := source third_party/dsidev/src third_party/dsidev/third_party/hbmenu build/dev-loader-assets
-INCLUDEDIRS += third_party/dsidev/include third_party/dsidev/third_party/hbmenu build/dev-loader
-DEFINES += -DDSISSH_DEV_AGENT -D_NO_BOOTSTUB_
-endif
 include $(BLOCKSDS)/sys/default_makefiles/rom_arm9/Makefile

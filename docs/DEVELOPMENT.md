@@ -108,38 +108,3 @@ The [README](../README.md#tests-and-hardware-status) tracks what I’ve tried on
 After a scrolling change, I need to try the touch toggle and D-pad in both the shell and a mouse-aware full-screen app, then turn scrolling off and check ordinary arrows. Ctrl+C and the display after exiting an application still need physical retests.
 
 When changing controls, authentication, startup or terminal support, keep the [README](../README.md) and the on-card [README.txt](../sdroot/DSiSSH/README.txt) in sync. Update this guide when preview modes or test scripts change.
-
-## Remote deployment development edition
-
-`scripts/build-dev.sh` builds `dist/development/DSiSSH-dev.nds` with the pinned
-agent in `third_party/dsidev/`. Refresh it deliberately from a committed nds-shell
-revision using `scripts/vendor-dsidev.py /path/to/nds-shell --revision COMMIT`.
-This variant has its own object directory, build revision, GPL loader notices
-and source archive. The ordinary build does not link the agent or loader.
-
-The dedicated `development_main` path runs after native SD mounting and before
-reading personal SSH configuration. It initializes the saved firmware Wi-Fi
-connection and services the agent in `tick`. Named `smoke`, `input-check` and
-`ssh` tests exercise terminal rendering, real input handling and the pinned
-Docker SSH fixture respectively. Remote files stay under `sd:/DSiDev/work/`.
-The SSH scenario has a 15-second timeout and trusts only the expected fixture
-fingerprint; it never exports typed commands or authentication messages.
-
-Use the sibling nds-shell `scripts/remote-deploy.sh DSiSSH` for the complete
-check/build/launch/test/capture sequence. See its `docs/REMOTE_DEVELOPMENT.md`
-for initial installation, host service, protocol, recovery and capture limits.
-Native tests, emulator rendering and physical radio/chainloading results must
-continue to be reported separately.
-
-### Physical development-agent acceptance (2026-12-07)
-
-The corrected launcher connected to the laptop and remotely launched development
-ROM `4aa9a0345ff2b90abc88dec2d2b1facb73b409b5` from native SD. DSiSSH reconnected
-under a new authenticated session identifying that exact revision. Its pinned
-SSH fixture reported the expected marker; terminal tests produced history, and
-injected input reported one button and one touch event. Both screen captures
-were downloaded and visually inspected. The agent reconnected after restarting
-the laptop host service. It then accepted and launched an nds-shell development
-ROM, which also reported the expected revision. These steps needed no console
-input after the user's initial launcher startup. Evidence is retained in the
-sibling nds-shell `local/dsidev/acceptance/` directory.

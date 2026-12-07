@@ -171,26 +171,3 @@ Deployment records and any previous binary are stored in ignored `local/deployme
 Application code is MIT licensed; see [LICENSE](LICENSE). libssh2 is BSD-3-Clause; Monocypher, BlocksDS/libnds and Mbed TLS have their own notices. `scripts/build.sh` collects dependency notices in `dist/licenses/` for deployment.
 
 References: [BlocksDS Wi-Fi](https://blocksds.skylyrac.net/tutorial/advanced/wifi/), [BlocksDS Docker setup](https://blocksds.skylyrac.net/docs/setup/docker/), [libssh2](https://libssh2.org/).
-
-## Unattended development
-
-Build a separate development edition with
-`./scripts/container.sh scripts/build-dev.sh`. It includes authenticated file
-transfer, native-SD ROM launching and controlled terminal/input/SSH test hooks.
-Normal builds retain their current startup and authentication behavior.
-
-Install and start the launcher using the sibling
-[nds-shell development guide](../nds-shell/docs/REMOTE_DEVELOPMENT.md). Then run
-`../nds-shell/scripts/remote-deploy.sh DSiSSH` to check, build, transfer, launch
-and collect results without console input. A first manual installation/launch
-is required; a complete console freeze may still require power cycling.
-
-The development edition uses only a disposable SSH fixture with its pinned host
-fingerprint; it does not open personal profiles, keys or known-host files.
-L+R+SELECT stops its agent. `scripts/dev-ssh-fixture.sh` starts the isolated
-Docker fixture; `docker stop dsissh-dev-fixture` stops it. Never run
-`scripts/ssh-fixture-container.sh` on the host.
-
-Development editions include the GPLv2-or-later ROM loader and ship source and
-notices under `dist/development/`. Normal application source remains MIT. The
-vendored agent's source revision is recorded in `third_party/dsidev/ORIGIN.txt`.

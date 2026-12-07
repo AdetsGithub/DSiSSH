@@ -1,4 +1,0 @@
-https://github.com/AdetsGithub/nds-shell
-929fec63d1e2e49ebe01f453359e5be052fe5d3f
-devkit/
-The C agent is MIT; the ROM loader is GPL-2.0-or-later. See included notices.

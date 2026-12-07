@@ -1,10 +1,4 @@
 #include "build_info.h"
-#ifdef DSISSH_DEV_AGENT
-#include "ddev_nds.h"
-#include "dev_revision.h"
-#include <errno.h>
-static int development_main(void);
-#endif
 #include "button_input.h"
 #include "selected_connect.h"
 #include "selected_network.h"
@@ -181,28 +175,13 @@ static int tick(void *ctx) {
      * stale A/B repeats must not reset a physical L+arrow scroll to live. */
     keys = (keysDownRepeat() & ~BUTTON_INPUT_MASK) | physical.keys | pressed;
     input_frames++;
-#ifdef DSISSH_DEV_AGENT
-    if (ddev_nds_enabled()) {
-        ddev_nds_tick();
-        unsigned x = 0, y = 0;
-        ddev_nds_input(&held, &pressed, &x, &y);
-        keys |= pressed;
-        if (ddev_nds_testing() && (held & KEY_TOUCH)) {
-            typed = touch_keyboard_update(keyboard, pressed & KEY_TOUCH, held & KEY_TOUCH, x, y);
-            goto development_input_ready;
-        }
-    }
-#endif
+    if (pressed & ~KEY_TOUCH)
+        button_events++;
     touchPosition touch = {0};
     if (held & KEY_TOUCH)
         touchRead(&touch);
-    typed =
-        touch_keyboard_update(keyboard, pressed & KEY_TOUCH, held & KEY_TOUCH, touch.px, touch.py);
-#ifdef DSISSH_DEV_AGENT
-development_input_ready:
-#endif
-    if (pressed & ~KEY_TOUCH)
-        button_events++;
+    typed = touch_keyboard_update(keyboard, pressed & KEY_TOUCH, held & KEY_TOUCH,
+                                  touch.px, touch.py);
     if (typed > 0)
         touch_events++;
     if (!session_active)
@@ -449,8 +428,9 @@ static void init_ui(void) {
     pixels = bgGetGfxPtr(bg);
     /* Static RGB5 theme: retain ANSI colour meanings without extra draw work. */
     static const uint8_t theme[16][3] = {
-        {2, 3, 4},    {25, 9, 10},  {11, 24, 16}, {27, 22, 12}, {12, 17, 27}, {22, 14, 25},
-        {10, 23, 25}, {26, 27, 28}, {13, 15, 17}, {31, 14, 14}, {16, 29, 20}, {31, 27, 17},
+        {2, 3, 4},    {25, 9, 10},  {11, 24, 16}, {27, 22, 12},
+        {12, 17, 27}, {22, 14, 25}, {10, 23, 25}, {26, 27, 28},
+        {13, 15, 17}, {31, 14, 14}, {16, 29, 20}, {31, 27, 17},
         {17, 22, 31}, {28, 19, 31}, {16, 29, 30}, {30, 31, 31},
     };
     for (int i = 0; i < 16; i++)
@@ -466,10 +446,10 @@ static void init_ui(void) {
     for (int i = 0; i < 16; i++)
         BG_PALETTE_SUB[i * 16 + 15] = colors[i];
     BG_PALETTE_SUB[0] = colors[0];
-    BG_PALETTE_SUB[16] = RGB15(2, 3, 4);    /* Key gutters */
-    BG_PALETTE_SUB[17] = RGB15(7, 9, 12);   /* Letter keys */
+    BG_PALETTE_SUB[16] = RGB15(2, 3, 4);   /* Key gutters */
+    BG_PALETTE_SUB[17] = RGB15(7, 9, 12);  /* Letter keys */
     BG_PALETTE_SUB[18] = RGB15(10, 13, 17); /* Function keys */
-    BG_PALETTE_SUB[19] = RGB15(7, 22, 20);  /* Latched modifier */
+    BG_PALETTE_SUB[19] = RGB15(7, 22, 20); /* Latched modifier */
     BG_PALETTE_SUB[20] = RGB15(29, 23, 12); /* Press feedback */
     BG_PALETTE_SUB[21] = RGB15(28, 29, 30); /* Key labels */
     touch_keyboard_init(keyboard, bgGetGfxPtr(keyboard_bg), glyphs);
@@ -502,8 +482,7 @@ static int sd_worker(void *unused) {
         if (sd_ok)
             sd_flags = sdmmc_GetDiskStatus();
         if (sd_ok)
-            have_selected_network =
-                !wn_read_selection("sd:/DSiWiFi/selected-network.conf", &selected_network);
+            have_selected_network = !wn_read_selection("sd:/DSiWiFi/selected-network.conf", &selected_network);
     }
     sd_done = 1;
     return 0;
@@ -985,7 +964,7 @@ static int wifi_start(void) {
     if (!wifi_init_ok) {
         wifi_log("Hardware initialization returned failure");
         acknowledge_error("Wi-Fi initialization failed.\r\nPower off and restart.\r\nLog: "
-                          "DSiSSH/wifi-startup.log");
+                    "DSiSSH/wifi-startup.log");
         return 0;
     }
     int profiles = Wifi_GetData(WIFIGETDATA_NUMWFCAPS, 0, NULL);
@@ -994,10 +973,9 @@ static int wifi_start(void) {
     wifi_log(message);
     poll_checkpoint(1);
     if (profiles <= 0 && !use_selected_network) {
-        acknowledge_error(
-            "No saved Wi-Fi profiles found.\r\n\r\nConfigure a connection in\r\nDSi System "
-            "Settings. Unlaunch\r\nWi-Fi boot is a separate stack.\r\n\r\nLog: "
-            "DSiSSH/wifi-startup.log");
+        acknowledge_error("No saved Wi-Fi profiles found.\r\n\r\nConfigure a connection in\r\nDSi System "
+                    "Settings. Unlaunch\r\nWi-Fi boot is a separate stack.\r\n\r\nLog: "
+                    "DSiSSH/wifi-startup.log");
         return 0;
     }
     for (;;) {
@@ -1201,8 +1179,8 @@ int main(void) {
                     offset = 100 - TERM_ROWS;
                 scroll_app_draw(offset);
                 i += 11;
-            } else if (i + 3 <= n && bytes[i] == 27 && bytes[i + 1] == '[' && bytes[i + 2] >= 'A' &&
-                       bytes[i + 2] <= 'D') {
+            } else if (i + 3 <= n && bytes[i] == 27 && bytes[i + 1] == '[' &&
+                       bytes[i + 2] >= 'A' && bytes[i + 2] <= 'D') {
                 char line[48];
                 snprintf(line, sizeof line, "\033[24;1H\033[2KRemote arrow: %c", bytes[i + 2]);
                 text(line);
@@ -1361,16 +1339,12 @@ int main(void) {
     screen("DSiSSH " DSISSH_BUILD "\r\nChecking launch mode...\r\n");
     status(NULL, "Checking DSi mode...");
     if (!isDSiMode()) {
-        acknowledge_error(
-            "DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
-            "press Y and choose\r\nDSi mode. Then launch again.\r\n");
+        acknowledge_error("DSi mode required.\r\n\r\nIn TWiLight Menu++, select this\r\napplication, "
+                    "press Y and choose\r\nDSi mode. Then launch again.\r\n");
         return 1;
     }
     if (!open_sd())
         return 1;
-#ifdef DSISSH_DEV_AGENT
-    return development_main();
-#endif
     snprintf(hosts_path, sizeof hosts_path, "%s/known_hosts", data_dir);
     snprintf(profiles_path, sizeof profiles_path, "%s/profiles.tsv", data_dir);
     snprintf(ssh_dir, sizeof ssh_dir, "%s/ssh", data_dir);
@@ -1470,125 +1444,3 @@ int main(void) {
     flush_trace_on_exit();
     return 0;
 }
-
-#ifdef DSISSH_DEV_AGENT
-/* Dedicated build: never opens the user's profiles, keys, history or known_hosts. */
-static uint32_t development_started;
-static unsigned development_buttons, development_touches;
-static int fixture_seen;
-static char fixture_output[128];
-static size_t fixture_used;
-static int fixture_tick(void *ctx) {
-    if (millis(NULL) - development_started > 15000)
-        return -1;
-    return tick(ctx);
-}
-static int fixture_trust(void *ctx, const char *host, const char *fingerprint) {
-    (void)ctx;
-    if (strcmp(host, "10.42.0.1"))
-        return 0;
-    FILE *file = fopen("sd:/DSiDev/work/fixtures/fingerprint.txt", "r");
-    if (!file)
-        return 0;
-    char expected[128] = {0};
-    int read = fgets(expected, sizeof expected, file) != NULL;
-    fclose(file);
-    expected[strcspn(expected, "\r\n")] = 0;
-    return read && !strcmp(expected, fingerprint);
-}
-static void fixture_receive(void *ctx, const char *data, size_t count) {
-    (void)ctx;
-    if (count > sizeof fixture_output - 1 - fixture_used)
-        count = sizeof fixture_output - 1 - fixture_used;
-    memcpy(fixture_output + fixture_used, data, count);
-    fixture_used += count;
-    fixture_output[fixture_used] = 0;
-    if (strstr(fixture_output, "DSiDev SSH fixture OK"))
-        fixture_seen = 1;
-    /* Only this controlled server's output is drawn. No commands are collected. */
-    term_feed(&terminal, data, count);
-}
-static void fixture_status(void *ctx, const char *message) {
-    (void)ctx;
-    (void)message; /* Authentication diagnostics do not enter remote logs. */
-}
-static int fixture_input(void *ctx, char *data, size_t capacity) {
-    (void)ctx;
-    (void)data;
-    (void)capacity;
-    return 0;
-}
-static int development_capture(const char *directory) {
-    draw();
-    return ddev_nds_capture(directory);
-}
-static int development_test(const char *name, char *result, size_t capacity) {
-    if (!strcmp(name, "input-check")) {
-        unsigned buttons = button_events - development_buttons;
-        unsigned touches = touch_events - development_touches;
-        snprintf(result, capacity, "{\"buttons\":%u,\"touches\":%u}", buttons, touches);
-        return buttons && touches ? 0 : EIO;
-    }
-    if (!strcmp(name, "smoke")) {
-        development_buttons = button_events;
-        development_touches = touch_events;
-        screen("DSiDev controlled terminal test\r\n");
-        text("\033[31mRed\033[0m normal\r\n");
-        for (int i = 0; i < 32; ++i) {
-            char line[32];
-            snprintf(line, sizeof line, "Fixture row %02d\r\n", i);
-            text(line);
-        }
-        draw();
-        if (terminal.history_count < 1)
-            return EIO;
-        snprintf(result, capacity, "{\"test\":\"smoke\",\"terminal\":true,\"history\":%d}",
-                 terminal.history_count);
-        return 0;
-    }
-    if (!strcmp(name, "ssh")) {
-        SshProfile profile = {.host = "10.42.0.1", .user = "dsidev", .port = 2224};
-        SshHooks hooks = {fixture_tick,    millis,        fixture_status, fixture_trust,
-                          fixture_receive, fixture_input, NULL,           NULL};
-        fixture_seen = 0;
-        fixture_used = 0;
-        fixture_output[0] = 0;
-        development_started = millis(NULL);
-        char error[256];
-        int rc = ssh_run(&profile, "dsidev-fixture-only", "sd:/DSiDev/work/fixtures/known_hosts",
-                         &hooks, NULL, error, sizeof error);
-        memset(fixture_output, 0, sizeof fixture_output);
-        snprintf(result, capacity, "{\"test\":\"ssh\",\"marker\":%s}",
-                 fixture_seen ? "true" : "false");
-        return rc >= 0 && fixture_seen ? 0 : EIO;
-    }
-    return ENOENT;
-}
-static int development_main(void) {
-    screen("DSiDev development edition\r\n");
-    if (!Wifi_InitDefault(INIT_ONLY | WIFI_ATTEMPT_DSI_MODE))
-        return 1;
-    DdevHooks hooks = {ddev_nds_launch, development_test, development_capture, NULL};
-    int dev_error = ddev_nds_init("DSiSSH", DSISSH_DEV_REVISION, &hooks);
-    if (dev_error) {
-        char message[256];
-        snprintf(message, sizeof message, "DSiDev: %s\r\nError %d: %s", ddev_nds_startup_stage(),
-                 dev_error, strerror(dev_error));
-        acknowledge_error(message);
-        return 1;
-    }
-    text("Waiting for laptop.\r\nL+R+SELECT: stop agent.\r\n");
-    session_active = 1;
-    while (ddev_nds_enabled()) {
-        tick(NULL);
-        if ((raw_buttons & (KEY_L | KEY_R | KEY_SELECT)) == (KEY_L | KEY_R | KEY_SELECT))
-            ddev_nds_stop();
-        /* Test inputs exercise the real input path; no ordinary SSH session exists here. */
-        char discarded[512];
-        input(NULL, discarded, sizeof discarded);
-    }
-    Wifi_DisconnectAP();
-    Wifi_DisableWifi();
-    return 0;
-}
-#endif

@@ -172,22 +172,3 @@ the shell and reconnecting.
 Build, import, deployment and emulator instructions are in the repository README
 and docs/DEVELOPMENT.md. Ordinary deployment preserves profiles/trust/keys;
 explicit SSH import also removes matching local-computer manual profiles.
-
-UNATTENDED DEVELOPMENT
-Build the separate development edition on the laptop with:
-  ./scripts/container.sh scripts/build-dev.sh
-It provides authenticated file transfer, native-SD ROM launching and controlled
-terminal/input/SSH test hooks. Normal builds keep their existing startup and
-authentication behavior.
-Install and launch the development loader once using the sibling nds-shell
-repository's docs/REMOTE_DEVELOPMENT.md. From the laptop, run:
-  ../nds-shell/scripts/remote-deploy.sh DSiSSH
-This checks, builds, transfers, launches and collects test results. A complete
-console freeze may still require power cycling. L+R+SELECT stops the agent.
-The development edition uses a disposable SSH fixture with a pinned fingerprint;
-it does not open personal profiles, keys or known-host files. The laptop script
-scripts/dev-ssh-fixture.sh starts the Docker fixture; docker stop
-dsissh-dev-fixture stops it. Never run scripts/ssh-fixture-container.sh on the
-host. The development ROM includes a GPLv2-or-later loader; its source and notices
-ship in dist/development/. Normal application source remains MIT. The vendored
-agent revision is recorded in third_party/dsidev/ORIGIN.txt.
