@@ -235,6 +235,8 @@ int ddev_execute(Ddev *d, const uint8_t *p, size_t n, uint8_t *out, size_t *out_
             return mkdirs(path);
         if (op == DDEV_DELETE)
             return remove(path) == 0 ? 0 : errno;
+        if (d->writer || (d->hooks.idle && !d->hooks.idle()))
+            return EBUSY;
         if (!d->hooks.launch)
             return ENOTSUP;
         /* Defer launch until its acknowledgement has reached the host. */
@@ -248,6 +250,8 @@ int ddev_execute(Ddev *d, const uint8_t *p, size_t n, uint8_t *out, size_t *out_
         strcpy(d->launch_path, path);
         return 0;
     case DDEV_TEST:
+        if (d->hooks.idle && !d->hooks.idle())
+            return EBUSY;
         if (!n || p[n - 1] || memchr(p, 0, n - 1) || n > 80 || !d->hooks.test)
             return EINVAL;
         d->testing = 1;

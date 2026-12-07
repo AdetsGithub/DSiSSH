@@ -32,6 +32,7 @@ typedef struct {
     int (*launch)(const char *path);
     int (*test)(const char *name, char *result, size_t capacity);
     int (*capture)(const char *directory);
+    int (*idle)(void); /* Optional: deny launch/test while an ordinary command is active. */
 } DdevHooks;
 typedef struct {
     char root[DDEV_PATH], target[DDEV_PATH], temporary[DDEV_PATH];
