@@ -130,3 +130,16 @@ check/build/launch/test/capture sequence. See its `docs/REMOTE_DEVELOPMENT.md`
 for initial installation, host service, protocol, recovery and capture limits.
 Native tests, emulator rendering and physical radio/chainloading results must
 continue to be reported separately.
+
+### Physical development-agent acceptance (2026-12-07)
+
+The corrected launcher connected to the laptop and remotely launched development
+ROM `4aa9a0345ff2b90abc88dec2d2b1facb73b409b5` from native SD. DSiSSH reconnected
+under a new authenticated session identifying that exact revision. Its pinned
+SSH fixture reported the expected marker; terminal tests produced history, and
+injected input reported one button and one touch event. Both screen captures
+were downloaded and visually inspected. The agent reconnected after restarting
+the laptop host service. It then accepted and launched an nds-shell development
+ROM, which also reported the expected revision. These steps needed no console
+input after the user's initial launcher startup. Evidence is retained in the
+sibling nds-shell `local/dsidev/acceptance/` directory.
