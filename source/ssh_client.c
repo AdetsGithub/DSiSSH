@@ -835,7 +835,8 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
     if (command) {
         RETRY(libssh2_channel_exec(ch, command), "Executing command...");
     } else {
-        RETRY(libssh2_channel_request_pty_ex(ch, "vt100", 5, NULL, 0, 32, 24, 256, 192),
+        /* tmux uses the terminal's xterm mouse capability to enable wheel reports. */
+        RETRY(libssh2_channel_request_pty_ex(ch, "xterm", 5, NULL, 0, 32, 24, 256, 192),
               "Requesting terminal...");
         RETRY(libssh2_channel_shell(ch), "Starting shell...");
     }

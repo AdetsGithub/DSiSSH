@@ -1,4 +1,4 @@
-DSiSSH (startup-18)
+DSiSSH (startup-19)
 ==================
 
 Launch and connect
@@ -27,14 +27,15 @@ D-pad: arrows; A: Enter; B (or R): Escape
 SELECT: send Ctrl+C (03), keeping SSH connected
 Y: Tab; X: toggle scrolling with arrows
 Ctrl and Alt remain available as sticky touch-keyboard modifiers.
-Tap Scroll OFF above the keyboard to enable scrolling, 8 lines per step.
+Tap Scroll OFF above the keyboard to enable scrolling.
 Use the D-pad to scroll. Tap Scroll ON again to restore ordinary arrows.
 L+Up/Down also scrolls; hold the D-pad direction to repeat.
-Mouse-aware apps receive wheel events to scroll their own
-content. Otherwise, history shows earlier shell output. Alternate-screen app
-contents are not recorded locally. Down in scrolling mode (or L+Down) returns
-toward the live screen.
-Typing or pressing A/B/R returns to live view.
+In the shell, Up shows earlier output and Down moves toward the live screen,
+8 lines per step. Typing or pressing A/B/R returns to the live screen.
+Local history holds output from the main screen.
+When a remote application enables mouse reporting, Scroll mode sends wheel
+events. In tmux with set -g mouse on, turn Scroll ON and press Up to enter copy
+mode and scroll through pane history. Down scrolls toward the live pane.
 The keyboard has four tall rows, wide Space and Enter, and highlighted keys.
 Tap 123 for numbers and shell punctuation, ABC for letters. Sft changes the
 next character to uppercase or an alternate symbol. Ctl and Alt also apply to
@@ -179,7 +180,8 @@ The server must be reachable and allow the selected authentication method.
 On my DSi I've checked direct Unlaunch launch, WPA2/IPv4, password login,
 command entry, password fallback and ProxyJump. On 6 December 2026, I checked
 scrolling with the on-screen Scroll ON/OFF toggle in startup-13.
-This build is startup-18. Direct SSH reconnection before password
+This build is startup-19 and enables tmux mouse scrolling through the SSH
+terminal type. Direct SSH reconnection before password
 authentication was verified on the DSi with startup-17. The larger keyboard
 still needs a hardware retest.
 

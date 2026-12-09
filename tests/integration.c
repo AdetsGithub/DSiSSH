@@ -146,11 +146,11 @@ int main(void) {
     if (rc)
         fprintf(stderr, "Key failed: %s\n", error);
     assert(rc == 0 && strstr(t.out, "KEY_OK"));
-    t = (Test){.send = "printf 'PTY_OK\\n'; stty size; exit\r"};
+    t = (Test){.send = "printf 'PTY_OK %s\\n' \"$TERM\"; stty size; exit\r"};
     rc = run(&p, "", path, &t, NULL, error);
     if (rc)
         fprintf(stderr, "PTY failed: %s\n", error);
-    assert(rc == 0 && strstr(t.out, "PTY_OK") && strstr(t.out, "24 32"));
+    assert(rc == 0 && strstr(t.out, "PTY_OK xterm\r\n") && strstr(t.out, "24 32"));
     t = (Test){.interrupt_test = 1,
                .send =
                    "trap 'printf \"INT_CAUGHT\\n\"; exit' INT; printf 'INT_READY\\n'; sleep 30\r"};

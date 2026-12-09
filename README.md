@@ -30,7 +30,9 @@ The server must be reachable from the DSi's network, have SSH enabled, and permi
 | Hold left shoulder L + D-pad Up / Down | Scroll; hold D-pad to repeat |
 | START | Disconnect or cancel; exit at host list |
 
-In connection and password fields, **A** accepts and **B** cancels. With scrolling enabled, Up browses local shell history and Down returns toward the live screen, eight lines per step. Typing or pressing A/B/R returns to the live screen. When an application requests mouse capture, scrolling sends wheel events so the application scrolls its own content. Other alternate-screen apps can browse earlier shell history; their alternate-screen contents are not recorded locally.
+In connection and password fields, **A** accepts and **B** cancels. In the shell, Scroll mode moves through local history eight lines per step. Up shows earlier output and Down moves toward the live screen. Typing or pressing A/B/R returns to the live screen. Local history holds output from the main screen.
+
+When a remote application enables mouse reporting, Scroll mode sends wheel events. In tmux with `set -g mouse on`, turn Scroll ON and press Up to enter copy mode and scroll through pane history. Down scrolls toward the live pane.
 
 The keyboard uses four tall rows with a wide Space key and Enter key. Tap **123** for numbers and shell punctuation, and **ABC** to return to letters. **Sft** changes the next character to uppercase or an alternate symbol; **Ctl** and **Alt** also apply to the next character. Active modifiers and touched keys are highlighted. Hold **Bsp** to erase repeatedly. Use the D-pad for navigation, **Y** for Tab and **B/R** for Escape.
 
@@ -144,7 +146,7 @@ See [development and emulator checks](docs/DEVELOPMENT.md) for the preview modes
 
 On my DSi, I’ve checked direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump. On **6 December 2026**, I also checked scrolling with the on-screen **Scroll ON/OFF** toggle in startup-13. That’s the method I use for scrolling.
 
-The current build is **startup-18**. Direct SSH reconnection before password authentication was verified on the DSi with startup-17. The larger keyboard, Ctrl+C and application-exit restoration still need hardware retests. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application.
+The current build is **startup-19**, which enables tmux mouse scrolling through the SSH terminal type. Direct SSH reconnection before password authentication was verified on the DSi with startup-17. The larger keyboard, Ctrl+C and application-exit restoration still need hardware retests. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application.
 
 My hardware checklist after changes is to connect to Wi-Fi, log in, type a few commands and try SELECT/Ctrl+C and ordinary arrows. Then I toggle scrolling in the shell and a full-screen app, try `nano` and `tmux`, return to the shell and reconnect. A passing build or native suite doesn’t tell me whether these work on the DSi.
 
