@@ -164,6 +164,30 @@ static void trace_methods(Client *c, const char *methods) {
              strstr(methods, "password") ? " password" : "");
     trace(c, message);
 }
+static int auth_methods(Client *c, const char **methods) {
+    const char *user = c->endpoint->profile.user;
+    while (!(*methods = libssh2_userauth_list(c->s, user, (unsigned)strlen(user)))) {
+        if (libssh2_userauth_authenticated(c->s))
+            return 0;
+        if (libssh2_session_last_errno(c->s) != LIBSSH2_ERROR_EAGAIN)
+            return ssh_fail(c, "Authentication methods");
+        if (wait_io(c) < 0)
+            return -1;
+    }
+    trace_methods(c, *methods);
+    return 0;
+}
+static int authenticate_ed25519(Client *c, Ed25519Key *key) {
+    void *abstract = key;
+    int rc;
+    do {
+        rc = libssh2_userauth_publickey(c->s, c->endpoint->profile.user, key->public_blob,
+                                        sizeof key->public_blob, ed_sign, &abstract);
+        if (rc == LIBSSH2_ERROR_EAGAIN && wait_io(c) < 0)
+            break;
+    } while (rc == LIBSSH2_ERROR_EAGAIN);
+    return rc;
+}
 static int key_progress(void *context) {
     Client *c = context;
     if (c->h->tick(c->h->context) < 0) {
@@ -227,21 +251,48 @@ static LIBSSH2_USERAUTH_KBDINT_RESPONSE_FUNC(keyboard_auth) {
     }
     phase(c, "Sending challenge responses...");
 }
-static int password_fallback(Client *c, const char *methods) {
+static int open_hop(Client *c, Client *root, Client *parent, const char *known_hosts);
+static void close_hop(Client *node, Client *root);
+static int socket_closed(Client *c) {
+    char byte;
+    ssize_t n = recv(c->fd, &byte, sizeof byte, MSG_PEEK);
+    return n == 0 || (n < 0 && (errno == ECONNRESET || errno == ECONNABORTED || errno == ENOTCONN ||
+                                errno == ETIMEDOUT));
+}
+static int reopen_for_password(Client *c, const char *known_hosts, Ed25519Key *key) {
+    phase(c, "Reconnecting before password...");
+    close_hop(c, c);
+    if (open_hop(c, c, NULL, known_hosts) < 0)
+        return -1;
+    if (key) {
+        phase(c, "Authenticating key...");
+        int rc = authenticate_ed25519(c, key);
+        if (rc == LIBSSH2_ERROR_EAGAIN)
+            return -1;
+        if (c->disconnected || (rc && rc != LIBSSH2_ERROR_AUTHENTICATION_FAILED &&
+                                rc != LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED))
+            return ssh_fail(c, "Key authentication");
+    }
+    if (libssh2_userauth_authenticated(c->s))
+        return 0;
+    const char *methods;
+    phase(c, "Checking password authentication...");
+    if (auth_methods(c, &methods) < 0)
+        return -1;
+    if (methods && !strstr(methods, "password"))
+        return fail(c, "Server no longer offers plain password authentication");
+    return 0;
+}
+static int password_fallback(Client *c, const char *methods, const char *reconnect_hosts,
+                             Ed25519Key *key) {
     const SshProfile *p = &c->endpoint->profile;
     if (!c->h->credential)
         return ssh_fail(c, "No configured identity accepted");
     phase(c, "Checking password authentication...");
-    while (!methods &&
-           !(methods = libssh2_userauth_list(c->s, p->user, (unsigned)strlen(p->user)))) {
-        if (libssh2_userauth_authenticated(c->s))
-            return 0;
-        if (libssh2_session_last_errno(c->s) != LIBSSH2_ERROR_EAGAIN)
-            return ssh_fail(c, "Authentication methods");
-        if (wait_io(c) < 0)
-            return -1;
-    }
-    trace_methods(c, methods);
+    if (!methods && auth_methods(c, &methods) < 0)
+        return -1;
+    if (libssh2_userauth_authenticated(c->s))
+        return 0;
     /* Copy flags before another libssh2 call can invalidate the list. */
     int password_allowed = strstr(methods, "password") != NULL;
     int keyboard_allowed = strstr(methods, "keyboard-interactive") != NULL;
@@ -273,6 +324,15 @@ static int password_fallback(Client *c, const char *methods) {
                 crypto_wipe(response, sizeof response);
                 return -1;
             }
+            /* An expired login can leave a TCP FIN queued while the prompt is open. */
+            if (reconnect_hosts && socket_closed(c)) {
+                int reopened = reopen_for_password(c, reconnect_hosts, key);
+                if (reopened < 0 || libssh2_userauth_authenticated(c->s)) {
+                    crypto_wipe(response, sizeof response);
+                    return reopened;
+                }
+            }
+            reconnect_hosts = NULL;
             phase(c, "Authenticating password...");
             do {
                 rc = libssh2_userauth_password(c->s, p->user, response);
@@ -626,30 +686,22 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
              * before asking for a passphrase or spending time deriving a key. */
             const char *methods;
             phase(c, "Checking authentication methods...");
-            while (!(methods = libssh2_userauth_list(c->s, p->user, (unsigned)strlen(p->user)))) {
-                if (libssh2_userauth_authenticated(c->s))
-                    break;
-                if (libssh2_session_last_errno(c->s) != LIBSSH2_ERROR_EAGAIN) {
-                    ssh_fail(c, "Authentication methods");
-                    goto cleanup;
-                }
-                if (wait_io(c) < 0)
-                    goto cleanup;
-            }
+            if (auth_methods(c, &methods) < 0)
+                goto cleanup;
             if (libssh2_userauth_authenticated(c->s))
                 continue;
-            trace_methods(c, methods);
             if (!strstr(methods, "publickey")) {
-                if (password_fallback(c, methods) < 0)
+                if (password_fallback(c, methods, parent ? NULL : known_hosts, NULL) < 0)
                     goto cleanup;
                 continue;
             }
             int authenticated = 0;
             int reconnected = 0;
             int count = ep->identity_count ? ep->identity_count : 1;
+            Ed25519Key key;
+            int retain_key = 0;
             for (int k = 0; k < count; k++) {
                 const char *path = ep->identity_count ? ep->identities[k] : p->key;
-                Ed25519Key key;
                 char key_error[160];
                 int prompted = 0;
                 int format = unlock_identity(c, path, password, &key, &prompted, key_error,
@@ -665,16 +717,11 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                 phase(c, "Authenticating key...");
                 if (format == 0) {
                     for (;;) {
-                        void *abstract = &key;
-                        do {
-                            rc = libssh2_userauth_publickey(c->s, p->user, key.public_blob,
-                                                            sizeof key.public_blob, ed_sign,
-                                                            &abstract);
-                            if (rc == LIBSSH2_ERROR_EAGAIN && wait_io(c) < 0) {
-                                ed25519_key_wipe(&key);
-                                goto cleanup;
-                            }
-                        } while (rc == LIBSSH2_ERROR_EAGAIN);
+                        rc = authenticate_ed25519(c, &key);
+                        if (rc == LIBSSH2_ERROR_EAGAIN) {
+                            ed25519_key_wipe(&key);
+                            goto cleanup;
+                        }
                         if (!prompted || reconnected || c->disconnected || !transport_lost(rc))
                             break;
                         /* The server's login grace period may have ended during local unlock. */
@@ -687,7 +734,11 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                         }
                         phase(c, "Authenticating key...");
                     }
-                    ed25519_key_wipe(&key);
+                    retain_key = !parent && count == 1 && !c->disconnected &&
+                                 (rc == LIBSSH2_ERROR_AUTHENTICATION_FAILED ||
+                                  rc == LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED);
+                    if (!retain_key)
+                        ed25519_key_wipe(&key);
                 } else if (format == 1) {
                     char public_path[SSH_KEY_MAX + 5];
                     snprintf(public_path, sizeof public_path, "%s.pub", path);
@@ -725,11 +776,15 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                 }
             }
             if (!authenticated) {
-                if (password_fallback(c, NULL) < 0)
+                rc = password_fallback(c, NULL, retain_key ? known_hosts : NULL,
+                                       retain_key ? &key : NULL);
+                if (retain_key)
+                    ed25519_key_wipe(&key);
+                if (rc < 0)
                     goto cleanup;
             }
         } else if (!password[0] && h->credential) {
-            if (password_fallback(c, NULL) < 0)
+            if (password_fallback(c, NULL, parent ? NULL : known_hosts, NULL) < 0)
                 goto cleanup;
         } else {
             RETRY(libssh2_userauth_password(c->s, p->user, password), "Authenticating password...");

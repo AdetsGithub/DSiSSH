@@ -14,8 +14,7 @@ typedef struct {
     const char *send;
     int interrupt_test;
     int credential_mode, credential_calls, keyboard_challenges;
-    int let_login_expire, reconnects;
-    int saw_tcp_receive_error;
+    int let_login_expire, reconnects, password_reconnects;
 } Test;
 static uint32_t ms(void *ctx) {
     Test *t = ctx;
@@ -39,11 +38,8 @@ static void status(void *ctx, const char *s) {
         t->auth++;
     if (strstr(s, "Reconnecting after key unlock"))
         t->reconnects++;
-}
-static void trace(void *ctx, const char *message) {
-    Test *t = ctx;
-    if (strstr(message, "TCP receive"))
-        t->saw_tcp_receive_error = 1;
+    if (strstr(s, "Reconnecting before password"))
+        t->password_reconnects++;
 }
 static int trust(void *ctx, const char *host, const char *fp) {
     Test *t = ctx;
@@ -115,7 +111,7 @@ static int run(SshProfile *p, const char *secret, const char *path, Test *t, con
                char *error) {
     t->start = ms(NULL);
     SshHooks h = {tick, ms, status, trust, output, input, t, t->credential_mode ? credential : NULL,
-                  trace};
+                  NULL};
     return ssh_run(p, secret, path, &h, cmd, error, 256);
 }
 int main(void) {
@@ -195,7 +191,7 @@ int main(void) {
     strcpy(route->endpoint[1].identities[1], "local/test-client-ed25519");
     t = (Test){0};
     t.start = ms(NULL);
-    SshHooks jump_hooks = {tick, ms, status, trust, output, input, &t, credential, trace};
+    SshHooks jump_hooks = {tick, ms, status, trust, output, input, &t, credential, NULL};
     rc = ssh_run_route(route, "", path, &jump_hooks, "printf PROXYJUMP_OK", error, sizeof error);
     if (rc)
         fprintf(stderr, "ProxyJump failed: %s\n", error);
@@ -269,9 +265,11 @@ int main(void) {
     p.port = 2232;
     strcpy(p.key, "local/test-client-ed25519-ctr");
     t = (Test){.credential_mode = 1, .accept = 1, .let_login_expire = 2};
-    assert(run(&p, "", path, &t, "true", error) < 0);
-    assert(t.credential_calls == 2 && strstr(error, "Password authentication (-43)") &&
-           t.saw_tcp_receive_error);
+    rc = run(&p, "", path, &t, "printf RECONNECTED_PASSWORD_OK", error);
+    if (rc)
+        fprintf(stderr, "Reconnecting before account password failed: %s\n", error);
+    assert(!rc && t.password_reconnects == 1 && t.credential_calls == 2 && t.asked == 1 &&
+           strstr(t.out, "RECONNECTED_PASSWORD_OK"));
     p.port = 2231;
     strcpy(p.key, "local/test-client-ed25519-ctr");
     t = (Test){.credential_mode = 1, .accept = 1, .let_login_expire = 1};
