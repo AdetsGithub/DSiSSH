@@ -24,6 +24,8 @@
 #include <fcntl.h>
 #endif
 
+#define SSH_RECONNECT_COOLDOWN_MS 15000
+
 typedef struct {
     const SshHooks *h;
     LIBSSH2_SESSION *s;
@@ -35,6 +37,7 @@ typedef struct {
     const SshEndpoint *endpoint;
     int credential_cancelled;
     int disconnected;
+    int greeting_closed;
     int recv_errno, recv_eof;
     char disconnect_message[128];
 } Client;
@@ -113,7 +116,7 @@ static int ssh_fail(Client *c, const char *stage) {
     int n = 0;
     int e = libssh2_session_last_error(c->s, &msg, &n, 0);
     trace_result(c, stage, e);
-    if (e == LIBSSH2_ERROR_SOCKET_RECV && !c->tunnel) {
+    if (transport_lost(e) && !c->tunnel) {
         if (c->recv_eof)
             trace(c, "TCP receive reached EOF");
         else if (c->recv_errno)
@@ -253,6 +256,21 @@ static LIBSSH2_USERAUTH_KBDINT_RESPONSE_FUNC(keyboard_auth) {
 }
 static int open_hop(Client *c, Client *root, Client *parent, const char *known_hosts);
 static void close_hop(Client *node, Client *root);
+static int reconnect_hop(Client *c, Client *root, Client *parent, const char *known_hosts) {
+    close_hop(c, root);
+    if (open_hop(c, root, parent, known_hosts) == 0)
+        return 0;
+    if (!c->greeting_closed)
+        return -1;
+
+    close_hop(c, root);
+    phase(c, "Gateway closed before SSH.\nRetrying in 15 seconds...");
+    uint32_t retry_at = c->h->milliseconds(c->h->context) + SSH_RECONNECT_COOLDOWN_MS;
+    while ((int32_t)(c->h->milliseconds(c->h->context) - retry_at) < 0)
+        if (wait_io(c) < 0)
+            return -1;
+    return open_hop(c, root, parent, known_hosts);
+}
 static int socket_closed(Client *c) {
     char byte;
     ssize_t n = recv(c->fd, &byte, sizeof byte, MSG_PEEK);
@@ -261,8 +279,7 @@ static int socket_closed(Client *c) {
 }
 static int reopen_for_password(Client *c, const char *known_hosts, Ed25519Key *key) {
     phase(c, "Reconnecting before password...");
-    close_hop(c, c);
-    if (open_hop(c, c, NULL, known_hosts) < 0)
+    if (reconnect_hop(c, c, NULL, known_hosts) < 0)
         return -1;
     if (key) {
         phase(c, "Authenticating key...");
@@ -284,7 +301,7 @@ static int reopen_for_password(Client *c, const char *known_hosts, Ed25519Key *k
     return 0;
 }
 static int password_fallback(Client *c, const char *methods, const char *reconnect_hosts,
-                             Ed25519Key *key) {
+                             Ed25519Key *key, int password_after_key) {
     const SshProfile *p = &c->endpoint->profile;
     if (!c->h->credential)
         return ssh_fail(c, "No configured identity accepted");
@@ -317,6 +334,12 @@ static int password_fallback(Client *c, const char *methods, const char *reconne
             } while (rc == LIBSSH2_ERROR_EAGAIN);
         } else {
             stage = "Password authentication";
+            /* Give a key-plus-password login a fresh grace period after typing.
+             * Close the first session while it can still disconnect cleanly. */
+            if (reconnect_hosts && password_after_key) {
+                trace(c, "Closing SSH before account password prompt");
+                close_hop(c, c);
+            }
             trace(c, "Requesting account password");
             char response[256] = {0};
             const char *question = attempt ? "Password rejected. Try again:" : "Password:";
@@ -325,7 +348,7 @@ static int password_fallback(Client *c, const char *methods, const char *reconne
                 return -1;
             }
             /* An expired login can leave a TCP FIN queued while the prompt is open. */
-            if (reconnect_hosts && socket_closed(c)) {
+            if (reconnect_hosts && (c->fd < 0 || socket_closed(c))) {
                 int reopened = reopen_for_password(c, reconnect_hosts, key);
                 if (reopened < 0 || libssh2_userauth_authenticated(c->s)) {
                     crypto_wipe(response, sizeof response);
@@ -547,6 +570,7 @@ static int verify_host(Client *c, const SshProfile *p, const char *path) {
 static int open_hop(Client *c, Client *root, Client *parent, const char *known_hosts) {
     const SshProfile *p = &c->endpoint->profile;
     const SshHooks *h = c->h;
+    c->greeting_closed = 0;
     if (parent) {
         if (root->fd < 0)
             return fail(c, "ProxyJump connection closed");
@@ -592,8 +616,12 @@ static int open_hop(Client *c, Client *root, Client *parent, const char *known_h
         if (wait_io(c) < 0)
             return -1;
     }
-    if (rc < 0)
+    if (rc < 0) {
+        const char *banner = libssh2_session_banner_get(c->s);
+        c->greeting_closed =
+            !c->disconnected && transport_lost(rc) && (!banner || strncmp(banner, "SSH-", 4));
         return ssh_fail(c, "SSH handshake");
+    }
     h->status(h->context, "Checking server identity...");
     return verify_host(c, p, known_hosts);
 }
@@ -690,8 +718,9 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                 goto cleanup;
             if (libssh2_userauth_authenticated(c->s))
                 continue;
+            int password_was_available = strstr(methods, "password") != NULL;
             if (!strstr(methods, "publickey")) {
-                if (password_fallback(c, methods, parent ? NULL : known_hosts, NULL) < 0)
+                if (password_fallback(c, methods, parent ? NULL : known_hosts, NULL, 0) < 0)
                     goto cleanup;
                 continue;
             }
@@ -727,8 +756,7 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                         /* The server's login grace period may have ended during local unlock. */
                         reconnected = 1;
                         h->status(h->context, "Reconnecting after key unlock...");
-                        close_hop(c, &clients[0]);
-                        if (open_hop(c, &clients[0], parent, known_hosts) < 0) {
+                        if (reconnect_hop(c, &clients[0], parent, known_hosts) < 0) {
                             ed25519_key_wipe(&key);
                             goto cleanup;
                         }
@@ -777,14 +805,14 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
             }
             if (!authenticated) {
                 rc = password_fallback(c, NULL, retain_key ? known_hosts : NULL,
-                                       retain_key ? &key : NULL);
+                                       retain_key ? &key : NULL, !password_was_available);
                 if (retain_key)
                     ed25519_key_wipe(&key);
                 if (rc < 0)
                     goto cleanup;
             }
         } else if (!password[0] && h->credential) {
-            if (password_fallback(c, NULL, parent ? NULL : known_hosts, NULL) < 0)
+            if (password_fallback(c, NULL, parent ? NULL : known_hosts, NULL, 0) < 0)
                 goto cleanup;
         } else {
             RETRY(libssh2_userauth_password(c->s, p->user, password), "Authenticating password...");

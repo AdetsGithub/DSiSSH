@@ -15,6 +15,7 @@ typedef struct {
     int interrupt_test;
     int credential_mode, credential_calls, keyboard_challenges;
     int let_login_expire, reconnects, password_reconnects;
+    int cooling_down, cooldowns;
 } Test;
 static uint32_t ms(void *ctx) {
     Test *t = ctx;
@@ -28,6 +29,8 @@ static int tick(void *ctx) {
     struct timespec ts = {0, 1000000};
     nanosleep(&ts, NULL);
     t->virtual_elapsed += t->advance_per_tick;
+    if (t->cooling_down)
+        t->virtual_elapsed += 1000;
     return ms(NULL) - t->start > (t->cancel_after ? t->cancel_after : 15000) ? -1 : 0;
 }
 static void status(void *ctx, const char *s) {
@@ -40,6 +43,8 @@ static void status(void *ctx, const char *s) {
         t->reconnects++;
     if (strstr(s, "Reconnecting before password"))
         t->password_reconnects++;
+    t->cooling_down = strstr(s, "Retrying in 15 seconds") != NULL;
+    t->cooldowns += t->cooling_down;
 }
 static int trust(void *ctx, const char *host, const char *fp) {
     Test *t = ctx;
@@ -270,6 +275,14 @@ int main(void) {
         fprintf(stderr, "Reconnecting before account password failed: %s\n", error);
     assert(!rc && t.password_reconnects == 1 && t.credential_calls == 2 && t.asked == 1 &&
            strstr(t.out, "RECONNECTED_PASSWORD_OK"));
+    p.port = 2233;
+    t = (Test){.credential_mode = 1, .accept = 1};
+    rc = run(&p, "", path, &t, "printf RECONNECTED_AFTER_REFUSAL_OK", error);
+    if (rc)
+        fprintf(stderr, "Delayed reconnect failed: %s\n", error);
+    assert(!rc && t.password_reconnects == 1 && t.cooldowns == 1 && t.virtual_elapsed >= 14000 &&
+           t.credential_calls == 2 && t.asked == 1 &&
+           strstr(t.out, "RECONNECTED_AFTER_REFUSAL_OK"));
     p.port = 2231;
     strcpy(p.key, "local/test-client-ed25519-ctr");
     t = (Test){.credential_mode = 1, .accept = 1, .let_login_expire = 1};
