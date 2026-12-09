@@ -23,6 +23,8 @@ typedef struct {
      * cancel. Passwords stay in memory and are never shared between hops. */
     int (*credential)(void *, const char *host, const char *user, const char *question, int echo,
                       char *response, size_t size);
+    /* Optional diagnostic sink for locally generated, credential-free messages. */
+    void (*trace)(void *, const char *message);
 } SshHooks;
 /* password is either a login password or private-key passphrase. */
 int ssh_run(const SshProfile *, const char *password, const char *known_hosts, const SshHooks *,

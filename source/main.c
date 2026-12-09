@@ -606,6 +606,24 @@ static void wifi_log(const char *message) {
     /* No filesystem calls while radio initialization/scanning is active. */
     startup_log_append(&wifi_trace, millis(NULL), message);
 }
+static void ssh_trace(void *ctx, const char *message) {
+    (void)ctx;
+    wifi_log(message);
+}
+static void finish_ssh(int result, const char *error) {
+    session_active = 0;
+    queued = 0;
+    poll_checkpoint(1);
+    uint32_t start = millis(NULL);
+    while (checkpoint_worker >= 0 && millis(NULL) - start < 1000) {
+        tick(NULL);
+        poll_checkpoint(1);
+    }
+    if (result < 0)
+        acknowledge_error(error);
+    else
+        acknowledge("Disconnected.\r\nA: choose another host");
+}
 static int wifi_init_worker(void *unused) {
     (void)unused;
 #ifdef DSISSH_WIFI_PREVIEW
@@ -1099,7 +1117,8 @@ static void connect_config(const char *alias) {
         acknowledge_error("Out of memory.");
         return;
     }
-    SshHooks hooks = {tick, millis, status, trust, output, input, NULL, credential_prompt};
+    SshHooks hooks = {tick,     millis, status, trust, output, input, NULL, credential_prompt,
+                      ssh_trace};
     char error[256];
     status(NULL, "Resolving SSH config...\nChecking LAN reachability...");
     if (ssh_config_route(config_path, ssh_dir, config_user, alias, ssh_probe_tcp, &hooks, route,
@@ -1125,13 +1144,8 @@ static void connect_config(const char *alias) {
      * host-key check. Passphrases are never saved with the imported config. */
     queued = 0;
     int rc = ssh_run_route(route, "", hosts_path, &hooks, NULL, error, sizeof error);
-    session_active = 0;
-    queued = 0;
     free(route);
-    if (rc < 0)
-        acknowledge_error(error);
-    else
-        acknowledge("Disconnected.\r\nA: choose another host");
+    finish_ssh(rc, error);
 }
 
 #ifdef DSISSH_SCROLL_PREVIEW
@@ -1423,19 +1437,15 @@ int main(void) {
         if (profiles_save(profiles_path, profiles, count))
             acknowledge_error("Could not save connection profile.\r\nLogin can still continue.");
         queued = 0;
-        SshHooks hooks = {tick, millis, status, trust, output, input, NULL, credential_prompt};
+        SshHooks hooks = {tick,     millis, status, trust, output, input, NULL, credential_prompt,
+                          ssh_trace};
         char error[256];
         /* Trust dialog runs before terminal input becomes active. */
         int result = ssh_run(&profile, secret, hosts_path, &hooks, NULL, error, sizeof error);
         volatile char *wipe = secret;
         for (size_t i = 0; i < sizeof secret; i++)
             wipe[i] = 0;
-        session_active = 0;
-        queued = 0;
-        if (result < 0)
-            acknowledge_error(error);
-        else
-            acknowledge("Disconnected.\r\nA: choose another host");
+        finish_ssh(result, error);
     }
     Wifi_DisconnectAP();
     Wifi_DisableWifi();

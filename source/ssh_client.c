@@ -35,8 +35,29 @@ typedef struct {
     const SshEndpoint *endpoint;
     int credential_cancelled;
     int disconnected;
+    int recv_errno, recv_eof;
     char disconnect_message[128];
 } Client;
+static void trace(Client *c, const char *message) {
+    if (c->h->trace)
+        c->h->trace(c->h->context, message);
+}
+static void trace_result(Client *c, const char *label, int result) {
+    char message[112];
+    snprintf(message, sizeof message, "%s: %d", label, result);
+    trace(c, message);
+}
+static LIBSSH2_RECV_FUNC(socket_recv) {
+    Client *c = *abstract;
+    ssize_t n = recv(socket, buffer, length, flags);
+    int err = n < 0 ? errno : 0;
+    /* Match the pinned libssh2 default receive callback's retry behavior. */
+    if (err == EINTR || err == ENOENT || err == EWOULDBLOCK || err == EAGAIN)
+        return -EAGAIN;
+    c->recv_errno = err;
+    c->recv_eof = n == 0;
+    return n < 0 ? -err : n;
+}
 static LIBSSH2_SEND_FUNC(tunnel_send) {
     (void)socket;
     (void)flags;
@@ -91,6 +112,13 @@ static int ssh_fail(Client *c, const char *stage) {
     char *msg = NULL;
     int n = 0;
     int e = libssh2_session_last_error(c->s, &msg, &n, 0);
+    trace_result(c, stage, e);
+    if (e == LIBSSH2_ERROR_SOCKET_RECV && !c->tunnel) {
+        if (c->recv_eof)
+            trace(c, "TCP receive reached EOF");
+        else if (c->recv_errno)
+            trace_result(c, "TCP receive errno", c->recv_errno);
+    }
     const char *host =
         c->endpoint ? (c->endpoint->alias[0] ? c->endpoint->alias : c->endpoint->profile.host)
                     : "SSH";
@@ -106,6 +134,7 @@ static int ssh_fail(Client *c, const char *stage) {
 }
 static void phase(Client *c, const char *s) {
     c->deadline = c->h->milliseconds(c->h->context) + 60000;
+    trace(c, s);
     c->h->status(c->h->context, s);
 }
 static int wait_io(Client *c) {
@@ -125,9 +154,15 @@ static int ask_credential(Client *c, const char *question, int echo, char *respo
         c->credential_cancelled = 1;
         return fail(c, "Authentication cancelled");
     }
-    /* Time spent entering a credential is not network waiting time. */
-    phase(c, "Authenticating password...");
     return 0;
+}
+static void trace_methods(Client *c, const char *methods) {
+    char message[112];
+    snprintf(message, sizeof message, "Server methods:%s%s%s",
+             strstr(methods, "publickey") ? " publickey" : "",
+             strstr(methods, "keyboard-interactive") ? " keyboard-interactive" : "",
+             strstr(methods, "password") ? " password" : "");
+    trace(c, message);
 }
 static int key_progress(void *context) {
     Client *c = context;
@@ -149,6 +184,7 @@ static int unlock_identity(Client *c, const char *path, const char *initial, Ed2
         snprintf(question, sizeof question, "%sPrivate-key passphrase:\r\n%s",
                  attempt || (initial && initial[0]) ? "Incorrect passphrase.\r\n" : "",
                  name ? name + 1 : path);
+        trace(c, "Requesting private-key passphrase");
         if (ask_credential(c, question, 0, passphrase, sizeof passphrase) < 0) {
             crypto_wipe(passphrase, sizeof passphrase);
             return -1;
@@ -175,6 +211,7 @@ static LIBSSH2_USERAUTH_KBDINT_RESPONSE_FUNC(keyboard_auth) {
         char question[192], response[256] = {0};
         snprintf(question, sizeof question, "%.*s",
                  (int)(prompts[i].length > 180 ? 180 : prompts[i].length), prompts[i].text);
+        trace(c, "Requesting keyboard-interactive response");
         if (c->credential_cancelled ||
             ask_credential(c, question, prompts[i].echo, response, sizeof response)) {
             crypto_wipe(response, sizeof response);
@@ -188,6 +225,7 @@ static LIBSSH2_USERAUTH_KBDINT_RESPONSE_FUNC(keyboard_auth) {
             c->credential_cancelled = 1;
         crypto_wipe(response, sizeof response);
     }
+    phase(c, "Sending challenge responses...");
 }
 static int password_fallback(Client *c, const char *methods) {
     const SshProfile *p = &c->endpoint->profile;
@@ -203,6 +241,7 @@ static int password_fallback(Client *c, const char *methods) {
         if (wait_io(c) < 0)
             return -1;
     }
+    trace_methods(c, methods);
     /* Copy flags before another libssh2 call can invalidate the list. */
     int password_allowed = strstr(methods, "password") != NULL;
     int keyboard_allowed = strstr(methods, "keyboard-interactive") != NULL;
@@ -227,12 +266,14 @@ static int password_fallback(Client *c, const char *methods) {
             } while (rc == LIBSSH2_ERROR_EAGAIN);
         } else {
             stage = "Password authentication";
+            trace(c, "Requesting account password");
             char response[256] = {0};
             const char *question = attempt ? "Password rejected. Try again:" : "Password:";
             if (ask_credential(c, question, 0, response, sizeof response) < 0) {
                 crypto_wipe(response, sizeof response);
                 return -1;
             }
+            phase(c, "Authenticating password...");
             do {
                 rc = libssh2_userauth_password(c->s, p->user, response);
                 if (rc == LIBSSH2_ERROR_EAGAIN && wait_io(c) < 0) {
@@ -269,6 +310,14 @@ static int connect_host(Client *c, const SshProfile *p) {
         return fail(c, "DNS lookup failed; try a numeric IP");
     phase(c, "Connecting TCP...");
     for (struct addrinfo *a = list; a; a = a->ai_next) {
+        if (c->h->trace) {
+            char ip[INET_ADDRSTRLEN], message[64];
+            const struct sockaddr_in *address = (const struct sockaddr_in *)a->ai_addr;
+            if (inet_ntop(AF_INET, &address->sin_addr, ip, sizeof ip)) {
+                snprintf(message, sizeof message, "TCP endpoint %s:%u", ip, p->port);
+                trace(c, message);
+            }
+        }
         c->fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (c->fd < 0)
             continue;
@@ -459,6 +508,9 @@ static int open_hop(Client *c, Client *root, Client *parent, const char *known_h
                                       (libssh2_cb_generic *)tunnel_send);
         libssh2_session_callback_set2(c->s, LIBSSH2_CALLBACK_RECV,
                                       (libssh2_cb_generic *)tunnel_recv);
+    } else if (c->h->trace) {
+        libssh2_session_callback_set2(c->s, LIBSSH2_CALLBACK_RECV,
+                                      (libssh2_cb_generic *)socket_recv);
     }
     libssh2_session_callback_set2(c->s, LIBSSH2_CALLBACK_DISCONNECT,
                                   (libssh2_cb_generic *)server_disconnect);
@@ -586,6 +638,7 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
             }
             if (libssh2_userauth_authenticated(c->s))
                 continue;
+            trace_methods(c, methods);
             if (!strstr(methods, "publickey")) {
                 if (password_fallback(c, methods) < 0)
                     goto cleanup;
@@ -659,6 +712,7 @@ int ssh_run_route(const SshRoute *route, const char *password, const char *known
                     authenticated = 1;
                     break;
                 }
+                trace_result(c, "Public-key authentication", rc);
                 if (c->disconnected) {
                     ssh_fail(c, "Key authentication");
                     goto cleanup;

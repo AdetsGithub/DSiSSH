@@ -85,10 +85,14 @@ sed -e 's/Port 2226/Port 2230/' -e 's@sshd-both.pid@sshd-grace.pid@' \
     local/sshd-both.conf > local/sshd-grace.conf
 cat >> local/sshd-grace.conf <<'CONFIG'
 Port 2231
+Port 2232
 LoginGraceTime 2
 Match LocalPort 2231
     PasswordAuthentication no
     KbdInteractiveAuthentication no
+Match LocalPort 2232
+    KbdInteractiveAuthentication no
+    AuthenticationMethods publickey,password
 CONFIG
 /usr/sbin/sshd -f /work/local/sshd-grace.conf -E /work/local/sshd-grace.log
 rm -f local/idle-ready
