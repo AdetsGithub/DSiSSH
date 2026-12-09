@@ -14,7 +14,7 @@ typedef struct {
     const char *send;
     int interrupt_test;
     int credential_mode, credential_calls, keyboard_challenges;
-    int let_login_expire;
+    int let_login_expire, reconnects;
 } Test;
 static uint32_t ms(void *ctx) {
     Test *t = ctx;
@@ -36,6 +36,8 @@ static void status(void *ctx, const char *s) {
         t->keyboard_challenges++;
     if (strstr(s, "Authenticating"))
         t->auth++;
+    if (strstr(s, "Reconnecting after key unlock"))
+        t->reconnects++;
 }
 static int trust(void *ctx, const char *host, const char *fp) {
     Test *t = ctx;
@@ -258,10 +260,30 @@ int main(void) {
     if (t.credential_calls != 1 || !strstr(error, "Keyboard-interactive authentication"))
         fprintf(stderr, "Expired challenge prompted %d times: %s\n", t.credential_calls, error);
     assert(t.credential_calls == 1 && strstr(error, "Keyboard-interactive authentication"));
+    p.port = 2231;
     strcpy(p.key, "local/test-client-ed25519-ctr");
+    t = (Test){.credential_mode = 1, .accept = 1, .let_login_expire = 1};
+    rc = run(&p, "", path, &t, "printf RECONNECTED_KEY_OK", error);
+    if (rc)
+        fprintf(stderr, "Reconnecting after key unlock failed: %s\n", error);
+    assert(!rc && t.reconnects == 1 && t.credential_calls == 1 &&
+           strstr(t.out, "RECONNECTED_KEY_OK"));
+    route = calloc(1, sizeof *route);
+    assert(route);
+    route->count = 2;
+    route->endpoint[0].profile = p;
+    route->endpoint[0].profile.port = 2222;
+    strcpy(route->endpoint[0].profile.key, "local/test-client-key");
+    route->endpoint[1].profile = p;
     t = (Test){.credential_mode = 1, .let_login_expire = 1};
-    assert(run(&p, "", path, &t, "true", error) < 0);
-    assert(t.credential_calls == 1 && strstr(error, "Key authentication"));
+    t.start = ms(NULL);
+    rc = ssh_run_route(route, "", path, &jump_hooks, "printf RECONNECTED_JUMP_OK", error,
+                       sizeof error);
+    if (rc)
+        fprintf(stderr, "Reopening tunnel after key unlock failed: %s\n", error);
+    assert(!rc && t.reconnects == 1 && t.credential_calls == 1 &&
+           strstr(t.out, "RECONNECTED_JUMP_OK"));
+    free(route);
     p.port = 2228;
     strcpy(p.key, "local/test-bad-server");
     t = (Test){.credential_mode = 1, .accept = 1};

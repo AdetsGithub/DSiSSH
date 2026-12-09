@@ -83,7 +83,13 @@ printf '\nPubkeyAuthentication no\n' >> local/sshd-password.conf
 /usr/sbin/sshd -f /work/local/sshd-password.conf -E /work/local/sshd-password.log
 sed -e 's/Port 2226/Port 2230/' -e 's@sshd-both.pid@sshd-grace.pid@' \
     local/sshd-both.conf > local/sshd-grace.conf
-printf '\nLoginGraceTime 2\n' >> local/sshd-grace.conf
+cat >> local/sshd-grace.conf <<'CONFIG'
+Port 2231
+LoginGraceTime 2
+Match LocalPort 2231
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+CONFIG
 /usr/sbin/sshd -f /work/local/sshd-grace.conf -E /work/local/sshd-grace.log
 rm -f local/idle-ready
 python3 tests/idle_server.py &
