@@ -121,6 +121,9 @@ The server's login deadline can expire during passphrase entry or decryption.
 If the connection drops while authenticating with a just-unlocked OpenSSH
 Ed25519 key, DSiSSH reconnects to that hop once, checks the host key again and
 retries with the unlocked key in memory.
+On a direct connection, if TCP closes during the account-password prompt,
+DSiSSH can reconnect and verify the host before sending the password. This
+works with password-only login and with a single Ed25519 identity.
 START cancels; Enter submits; fallback allows up to three password attempts.
 Time spent typing is excluded from the network timeout.
 

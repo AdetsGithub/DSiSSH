@@ -82,6 +82,8 @@ The client checks the server's allowed authentication methods before unlocking a
 
 The server's login deadline can expire during passphrase entry or key decryption. If the connection drops while authenticating with a just-unlocked OpenSSH Ed25519 key, DSiSSH reconnects to that hop once, verifies its host key again and retries with the unlocked key in memory.
 
+On a direct connection, DSiSSH also checks whether the TCP connection closed during the account-password prompt. For password-only login or login with a single Ed25519 identity, it can reconnect and verify the host before submitting the password. It repeats the key step if required.
+
 ## Files on the SD card
 
 | Path | Purpose |
