@@ -83,18 +83,20 @@ The SD card does not provide filesystem permissions for private keys.
 Imported SSH setup
 ------------------
 Select a config alias from the host menu. Imported config, private/public keys
-and original known_hosts are in DSiSSH/ssh/. The deployment importer accepts
-OpenSSH Ed25519 key pairs, encrypted or unencrypted. Encrypted source files
-stay encrypted on the card; the computer never needs the passphrase.
+and original known_hosts are in DSiSSH/ssh/. The deployment importer requires
+passphrase-protected OpenSSH Ed25519 keys and copies them byte for byte.
+To add a passphrase before importing, run this on your computer:
+  ssh-keygen -p -f ~/.dsi-ssh/KEY_NAME
+A readable OpenSSH header and Base64 body are normal for an encrypted key.
 After each hop's host-key check, an encrypted identity asks for its passphrase.
 The masked prompt names the host, user and key, with up to three retries.
 Each hop unlocks independently. START cancels. Decryption happens only in RAM;
 passphrases, derived keys and signing secrets are wiped after use and not saved.
 
-After adding passphrases on your computer, deploy the updated ROM and re-import
-from ~/.dsi-ssh to replace the SD copies. Updating only the ROM leaves old keys
-unchanged. Remove separate old plaintext copies; deletion on flash does not
-guarantee forensic erasure. Build/import commands are in the repository README.
+After adding passphrases on your computer, re-import from ~/.dsi-ssh to replace
+the SD copies. Remove separate old plaintext copies. Flash storage can retain
+old data after a file is overwritten or deleted. Build and import commands are
+in the repository README.
 Explicit IdentityFile and IdentitiesOnly rules are honored; without IdentityFile,
 choose an imported key from the picker. ~/.ssh/KEY_NAME maps to this directory.
 
