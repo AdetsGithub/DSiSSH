@@ -131,6 +131,8 @@ static int ssh_fail(Client *c, const char *stage) {
     else if (transport_lost(e))
         snprintf(c->error, c->size, "%s: %s (%d): connection lost while waiting for server", host,
                  stage, e);
+    else if (e == LIBSSH2_ERROR_TIMEOUT || e == LIBSSH2_ERROR_SOCKET_TIMEOUT)
+        snprintf(c->error, c->size, "%s: %s timed out (%d)", host, stage, e);
     else
         snprintf(c->error, c->size, "%s: %s (%d): %.*s", host, stage, e, n, msg ? msg : "");
     return -1;
@@ -574,10 +576,13 @@ static int open_hop(Client *c, Client *root, Client *parent, const char *known_h
     if (parent) {
         if (root->fd < 0)
             return fail(c, "ProxyJump connection closed");
+        char stage[SSH_HOST_MAX + 32];
+        snprintf(stage, sizeof stage, "ProxyJump to %s:%u", p->host, p->port);
         phase(c, "Opening ProxyJump tunnel...");
+        trace(c, stage);
         while (!(c->tunnel = libssh2_channel_direct_tcpip(parent->s, p->host, (int)p->port))) {
             if (libssh2_session_last_errno(parent->s) != LIBSSH2_ERROR_EAGAIN)
-                return ssh_fail(parent, "ProxyJump forwarding");
+                return ssh_fail(parent, stage);
             if (wait_io(c) < 0)
                 return -1;
         }

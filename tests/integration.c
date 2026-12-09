@@ -275,6 +275,27 @@ int main(void) {
         fprintf(stderr, "Reconnecting before account password failed: %s\n", error);
     assert(!rc && t.password_reconnects == 1 && t.credential_calls == 2 && t.asked == 1 &&
            strstr(t.out, "RECONNECTED_PASSWORD_OK"));
+    route = calloc(1, sizeof *route);
+    assert(route);
+    route->count = 2;
+    route->endpoint[0].profile = p;
+    strcpy(route->endpoint[0].alias, "gateway");
+    route->endpoint[1].profile = p;
+    route->endpoint[1].profile.port = 2222;
+    strcpy(route->endpoint[1].profile.key, "local/test-client-key");
+    t = (Test){.credential_mode = 1};
+    t.start = ms(NULL);
+    assert(!ssh_run_route(route, "", path, &jump_hooks, "printf RECONNECTED_GATEWAY_OK", error,
+                          sizeof error));
+    assert(t.password_reconnects == 1 && t.credential_calls == 2 &&
+           strstr(t.out, "RECONNECTED_GATEWAY_OK"));
+    route->endpoint[1].profile.port = 2223;
+    t = (Test){.credential_mode = 1};
+    t.start = ms(NULL);
+    assert(ssh_run_route(route, "", path, &jump_hooks, "true", error, sizeof error) < 0);
+    assert(t.credential_calls == 2 && strstr(error, "gateway: ProxyJump to 127.0.0.1:2223") &&
+           strstr(error, "connect failed"));
+    free(route);
     p.port = 2233;
     t = (Test){.credential_mode = 1, .accept = 1};
     rc = run(&p, "", path, &t, "printf RECONNECTED_AFTER_REFUSAL_OK", error);
