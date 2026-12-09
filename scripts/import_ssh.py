@@ -31,24 +31,27 @@ def preflight(source):
     for path in keys:
         if any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.' for c in path.name):
             raise ValueError('Unsupported identity filename')
+    files = [source/'config', *keys, *(p.with_name(p.name+'.pub') for p in keys)]
+    if (source/'known_hosts').is_file():
+        files.append(source/'known_hosts')
+    hashes = {p.name: digest(p) for p in files}
     user = pwd.getpwuid(os.getuid()).pw_name
     # This executable uses exactly the portable parser and Ed25519 loader that
     # the target uses; no network calls or Match shell commands are performed.
     # Encrypted envelopes are checked against their embedded public key, without
     # requesting a passphrase or writing a decrypted private key. Full private
     # key consistency is verified by the DSi when unlocking at connection time.
+    # Require this flag so an older audit executable fails closed.
     audit = subprocess.run([str(ROOT/'build/native/ssh-import-audit'),
-                            str(source/'config'), str(source), user,
+                            '--encrypted-only', str(source/'config'), str(source), user,
                             *map(str, keys)], capture_output=True, text=True)
     if audit.returncode:
-        raise ValueError('Production parser/key audit failed: ' + audit.stderr.strip())
-    files = [source/'config', *keys, *(p.with_name(p.name+'.pub') for p in keys)]
-    if (source/'known_hosts').is_file():
-        files.append(source/'known_hosts')
+        raise ValueError('Production parser/key audit failed (rebuild with scripts/check.sh '
+                         'if outdated): ' + audit.stderr.strip())
     local_hosts = {'localhost', '127.0.0.1', socket.gethostname(), socket.getfqdn()}
     local_hosts.update(subprocess.check_output(['hostname', '-I'], text=True).split())
     return {'source': source, 'keys': keys, 'files': files, 'user': user,
-            'hashes': {p.name: digest(p) for p in files},
+            'hashes': hashes,
             'local_hosts': local_hosts, 'audit': audit.stdout.strip()}
 
 def write_verified(destination, data):
@@ -62,12 +65,16 @@ def write_verified(destination, data):
         raise RuntimeError(f'SD read-back mismatch: {destination.name}')
 
 def apply(plan, app_data):
+    contents = {}
+    for src in plan['files']:
+        data = src.read_bytes()
+        if hashlib.sha256(data).hexdigest() != plan['hashes'][src.name]:
+            raise RuntimeError(f'Source SSH file changed during import: {src.name}')
+        contents[src.name] = data
     dest = app_data/'ssh'
     dest.mkdir(exist_ok=True)
-    for src in plan['files']:
-        if digest(src) != plan['hashes'][src.name]:
-            raise RuntimeError('Source SSH files changed during import')
-        write_verified(dest/src.name, src.read_bytes())
+    for name, data in contents.items():
+        write_verified(dest/name, data)
     write_verified(dest/'default-user', (plan['user']+'\n').encode())
     write_verified(dest/'identities.list', ''.join(f'~/.ssh/{p.name}\n' for p in plan['keys']).encode())
     # Import the user's existing server trust while retaining DSi-added trust.

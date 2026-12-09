@@ -13,10 +13,13 @@ static int probe(void *ctx, const char *ip, unsigned port, unsigned ms) {
     return *(int *)ctx;
 }
 int main(int argc, char **argv) {
-    if (argc < 5)
+    if (argc < 6 || strcmp(argv[1], "--encrypted-only")) {
+        fprintf(stderr, "Expected --encrypted-only CONFIG DIRECTORY USER IDENTITY...\n");
         return 2;
+    }
+    const char *config = argv[2], *directory = argv[3], *user = argv[4];
     char aliases[SSH_CONFIG_HOSTS][SSH_HOST_MAX], error[256];
-    int count = ssh_config_hosts(argv[1], aliases, SSH_CONFIG_HOSTS);
+    int count = ssh_config_hosts(config, aliases, SSH_CONFIG_HOSTS);
     if (!count) {
         fprintf(stderr, "No SSH config aliases found\n");
         return 1;
@@ -26,7 +29,7 @@ int main(int argc, char **argv) {
         return 1;
     for (int reachable = 0; reachable < 2; reachable++)
         for (int i = 0; i < count; i++) {
-            if (ssh_config_route(argv[1], argv[2], argv[3], aliases[i], probe, &reachable, r, error,
+            if (ssh_config_route(config, directory, user, aliases[i], probe, &reachable, r, error,
                                  sizeof error)) {
                 fprintf(stderr, "Alias %s: %s\n", aliases[i], error);
                 free(r);
@@ -34,7 +37,7 @@ int main(int argc, char **argv) {
             }
         }
     free(r);
-    for (int i = 4; i < argc; i++) {
+    for (int i = 5; i < argc; i++) {
         uint8_t public_blob[51], companion[51];
         int rc = ed25519_key_inspect(argv[i], public_blob, error, sizeof error);
         const char *name = strrchr(argv[i], '/');
@@ -68,6 +71,6 @@ int main(int argc, char **argv) {
     }
     printf("Audited %d config aliases (LAN reachable and fallback), %d Ed25519 envelopes/public "
            "companions (encrypted secrets checked on unlock)\n",
-           count, argc - 4);
+           count, argc - 5);
     return 0;
 }

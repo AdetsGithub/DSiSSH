@@ -58,12 +58,24 @@ class ImportTest(unittest.TestCase):
             self.assertEqual(len(plan['keys']), 1)
             self.assertEqual((source/'identity').read_bytes(), before)
             card = source/'card'
-            card.mkdir()
+            (card/'ssh').mkdir(parents=True)
+            old_key = card/'ssh/identity'
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', str(old_key)],
+                           check=True)
+            plaintext = old_key.read_bytes()
+            mismatched_public = old_key.with_suffix('.pub').read_bytes()
+
+            (source/'identity').write_bytes(plaintext)
+            with self.assertRaisesRegex(RuntimeError, 'Source SSH file changed.*identity'):
+                module.apply(plan, card)
+            self.assertFalse((card/'ssh/config').exists())
+            self.assertEqual(old_key.read_bytes(), plaintext)
+            (source/'identity').write_bytes(before)
+
             module.apply(plan, card)
-            self.assertEqual((card/'ssh/identity').read_bytes(), before)
-            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-a', '4',
-                            '-N', 'fixture-passphrase', '-f', str(source/'other')], check=True)
-            (source/'identity.pub').write_bytes((source/'other.pub').read_bytes())
+            self.assertEqual(old_key.read_bytes(), before)
+            self.assertFalse((card/'ssh/identity.tmp').exists())
+            (source/'identity.pub').write_bytes(mismatched_public)
             with self.assertRaisesRegex(ValueError, 'companion'):
                 module.preflight(source)
 
