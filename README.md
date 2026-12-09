@@ -80,6 +80,8 @@ Supported config rules are:
 
 The client checks the server's allowed authentication methods before unlocking an identity. If keys are disabled, it skips the key-passphrase prompt and requests that host's account password. A server may also require a password after accepting a key; unlocking the local key alone does not log you in. `IdentitiesOnly yes` restricts keys, not password login. When both password methods are offered, the client prefers keyboard-interactive challenges (used for PAM/MFA), with plain password as a fallback if the challenge is rejected. Check the `user@alias` above each prompt: gateway and destination authenticate independently, and a gateway password is never automatically sent to a destination. Password fallback allows up to three attempts, **START** cancels, and time spent typing is excluded from the network timeout. Passwords are masked, never saved to config/profile/log files, and response buffers are cleared after use. Connection errors name the failing host and preserve the server's disconnect reason when available. Error `-43` is a connection receive failure, rather than an incorrect key passphrase.
 
+The server's login deadline can expire during passphrase entry or key decryption. If the connection drops while authenticating with a just-unlocked OpenSSH Ed25519 key, DSiSSH reconnects to that hop once, verifies its host key again and retries with the unlocked key in memory.
+
 ## Files on the SD card
 
 | Path | Purpose |
@@ -136,7 +138,7 @@ See [development and emulator checks](docs/DEVELOPMENT.md) for the preview modes
 
 On my DSi, I’ve checked direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump. On **6 December 2026**, I also checked scrolling with the on-screen **Scroll ON/OFF** toggle in startup-13. That’s the method I use for scrolling.
 
-The current build is **startup-14**, with a larger keyboard that I still need to retest on the DSi. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application. I still need to retest Ctrl+C and application-exit restoration on hardware.
+The current build is **startup-15**. The larger keyboard, reconnect after key unlock, Ctrl+C and application-exit restoration still need hardware retests. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application.
 
 My hardware checklist after changes is to connect to Wi-Fi, log in, type a few commands and try SELECT/Ctrl+C and ordinary arrows. Then I toggle scrolling in the shell and a full-screen app, try `nano` and `tmux`, return to the shell and reconnect. A passing build or native suite doesn’t tell me whether these work on the DSi.
 

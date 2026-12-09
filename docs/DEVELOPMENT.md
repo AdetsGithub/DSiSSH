@@ -33,11 +33,13 @@ These are my notes for building, testing and debugging DSiSSH. The [README](../R
 
 `check.sh` rebuilds the image if the Dockerfile has changed, then runs `scripts/test.sh` as root inside a disposable container. **Don’t run `scripts/test.sh` on the host**: it creates accounts, changes PAM configuration and starts SSH servers. Those servers listen only on the container’s loopback interface. The wrapper gives generated test files back to the account that ran it.
 
-Native tests use the pinned Mbed TLS 3.6.4 source and target configuration, with Linux entropy in place of the DSi source. libssh2 links against that build. Both native and ROM builds apply `ports/libssh2-patches.cmake`: a hash-guarded generated copy of the pinned `userauth.c` frees the old method-list buffer before a repeated query. This fixes a leak when discovering a server's remaining factors after key authentication; the pinned submodule and its licence remain unchanged. The suite also builds `build/native/ssh-import-audit`, which the deployment importer needs.
+Native tests use the pinned Mbed TLS 3.6.4 source and target configuration, with Linux entropy in place of the DSi source. libssh2 links against that build. Both native and ROM builds apply `ports/libssh2-patches.cmake` to generate a hash-guarded copy of the pinned `userauth.c`. The patch frees the previous method list before querying again and preserves transport errors from public-key and keyboard-interactive authentication. The suite also builds `build/native/ssh-import-audit`, which the deployment importer needs.
 
 The tests cover the terminal, button repeat, touch keyboard, profiles, storage, startup logging, SSH config, Ed25519 and import fixtures. ASan and UBSan run where configured. Storage tests simulate FAT rename restrictions and interrupted writes; import fixtures check that source files survive, trust is merged and local profiles and recovery copies are cleaned up.
 
 The OpenSSH integration tests exercise password, ECDSA, encrypted RSA and encrypted/unencrypted Ed25519 login, multiple identities, and password fallback on direct and jump connections. They also check password-only gateways without unnecessary key unlocking, servers advertising both password methods, key-plus-password gateway routes, server disconnect reasons, encrypted jump identities, wrong passphrases, cancelled unlocks, per-hop credentials, keyboard-interactive login, host-key fingerprints, changed-key rejection, stdout/stderr, PTY size and input, Ctrl+C, refusal, cancellation and timeouts.
+
+A short OpenSSH login grace period tests a connection closure during credential entry. The suite checks that keyboard-interactive reports the closure and that a just-unlocked key can authenticate after a direct reconnect or a reopened ProxyJump tunnel.
 
 ## Preview builds
 

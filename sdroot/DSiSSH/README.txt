@@ -1,4 +1,4 @@
-DSiSSH (startup-14)
+DSiSSH (startup-15)
 ==================
 
 Launch and connect
@@ -117,6 +117,10 @@ keyboard-interactive (PAM/MFA) is preferred, then plain password if rejected. Ch
 destination authenticate separately. Passwords are masked and not saved.
 Connection errors name the host and include the server's disconnect reason
 when available. Error -43 means a receive failure, not a bad key passphrase.
+The server's login deadline can expire during passphrase entry or decryption.
+If the connection drops while authenticating with a just-unlocked OpenSSH
+Ed25519 key, DSiSSH reconnects to that hop once, checks the host key again and
+retries with the unlocked key in memory.
 START cancels; Enter submits; fallback allows up to three password attempts.
 Time spent typing is excluded from the network timeout.
 
@@ -161,8 +165,8 @@ The server must be reachable and allow the selected authentication method.
 On my DSi I've checked direct Unlaunch launch, WPA2/IPv4, password login,
 command entry, password fallback and ProxyJump. On 6 December 2026, I checked
 scrolling with the on-screen Scroll ON/OFF toggle in startup-13.
-This build is startup-14, with a larger keyboard that I still need to retest
-on hardware.
+This build is startup-15. The larger keyboard and reconnect after key unlock
+still need hardware retests.
 
 Native and emulator tests cover cursor restoration and Ctrl+C. I still need
 to retest both on the DSi. After changes, my checklist is Ctrl+C, ordinary
