@@ -76,6 +76,8 @@ Supported config rules are:
 - `Match all` and the bounded TCP-probe form `Match host PATTERN exec "nc -z -w SECONDS IPv4 PORT"`, with a timeout of 1–5 seconds. The DSi performs the probe at connection time; it never executes a shell.
 - Named jump aliases, including nested aliases, up to **four SSH sessions total** (gateways plus destination). Each hop uses an authenticated `direct-tcpip` tunnel and performs its own host-key check; destination DNS resolution happens through the gateway.
 
+Forwarding errors name the gateway and the requested destination address and port. A forwarding timeout means the client received no channel-open reply from that gateway before the deadline.
+
 `~/.ssh/KEY_NAME` identity paths map to the imported directory. Comma-separated jumps and inline `user@host:port` jumps must be expressed as named `Host` blocks. The client reports an error for cycles or unsupported active directives. It doesn’t implement the whole OpenSSH config format.
 
 The client checks the server's allowed authentication methods before unlocking an identity. If keys are disabled, it skips the key-passphrase prompt and requests that host's account password. A server may also require a password after accepting a key; unlocking the local key alone does not log you in. `IdentitiesOnly yes` restricts keys, not password login. When both password methods are offered, the client prefers keyboard-interactive challenges (used for PAM/MFA), with plain password as a fallback if the challenge is rejected. Check the `user@alias` above each prompt: gateway and destination authenticate independently, and a gateway password is never automatically sent to a destination. Password fallback allows up to three attempts, **START** cancels, and time spent typing is excluded from the network timeout. Passwords are masked, never saved to config/profile/log files, and response buffers are cleared after use. Connection errors name the failing host and preserve the server's disconnect reason when available. Error `-43` is a connection receive failure, rather than an incorrect key passphrase.
@@ -142,7 +144,7 @@ See [development and emulator checks](docs/DEVELOPMENT.md) for the preview modes
 
 On my DSi, I’ve checked direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump. On **6 December 2026**, I also checked scrolling with the on-screen **Scroll ON/OFF** toggle in startup-13. That’s the method I use for scrolling.
 
-The current build is **startup-17**. The larger keyboard, SSH reconnection, Ctrl+C and application-exit restoration still need hardware retests. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application.
+The current build is **startup-18**. Direct SSH reconnection before password authentication was verified on the DSi with startup-17. The larger keyboard, Ctrl+C and application-exit restoration still need hardware retests. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application.
 
 My hardware checklist after changes is to connect to Wi-Fi, log in, type a few commands and try SELECT/Ctrl+C and ordinary arrows. Then I toggle scrolling in the shell and a full-screen app, try `nano` and `tmux`, return to the shell and reconnect. A passing build or native suite doesn’t tell me whether these work on the DSi.
 

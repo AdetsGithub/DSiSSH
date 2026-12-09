@@ -1,4 +1,4 @@
-DSiSSH (startup-17)
+DSiSSH (startup-18)
 ==================
 
 Launch and connect
@@ -106,6 +106,9 @@ Up to 32 explicit aliases and 12 identities are supported. Routes allow four SSH
 sessions total, including gateways and destination. Use named Host blocks for
 jumps; comma-separated or inline user@host:port jumps are unsupported.
 Each hop verifies its own server key. Destination DNS runs through the gateway.
+Forwarding errors show the gateway and the destination address and port.
+A forwarding timeout means the gateway did not send a channel-open reply
+before the deadline.
 Cycles and unsupported active rules fail visibly.
 
 The client checks allowed methods before unlocking a key. If the server disables
@@ -174,8 +177,9 @@ The server must be reachable and allow the selected authentication method.
 On my DSi I've checked direct Unlaunch launch, WPA2/IPv4, password login,
 command entry, password fallback and ProxyJump. On 6 December 2026, I checked
 scrolling with the on-screen Scroll ON/OFF toggle in startup-13.
-This build is startup-17. The larger keyboard and SSH reconnection
-still need hardware retests.
+This build is startup-18. Direct SSH reconnection before password
+authentication was verified on the DSi with startup-17. The larger keyboard
+still needs a hardware retest.
 
 Native and emulator tests cover cursor restoration and Ctrl+C. I still need
 to retest both on the DSi. After changes, my checklist is Ctrl+C, ordinary
