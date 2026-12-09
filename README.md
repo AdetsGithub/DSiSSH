@@ -91,7 +91,7 @@ The server's login deadline can expire during passphrase entry or key decryption
 | `DSiSSH/profiles.tsv` | Up to eight manual profiles: tab-separated host, port, username and optional key path |
 | `DSiSSH/profiles.example.tsv` | Examples only; not loaded automatically |
 | `DSiSSH/known_hosts` | Accepted server public keys, including merged imported trust |
-| `DSiSSH/wifi-startup.log` | Wi-Fi startup diagnostics, when writable |
+| `DSiSSH/wifi-startup.log` | Wi-Fi startup and SSH connection diagnostics, when writable |
 | `DSiSSH/ssh/` | Imported config, identities, public companions and original `known_hosts` |
 | `DSiSSH/ssh/default-user` | Importing computer's username, used as the default SSH user |
 | `DSiSSH/ssh/identities.list` | Imported identity paths used by the key picker |
@@ -106,6 +106,8 @@ The startup screen shows which step it has reached: opening the SD card, initial
 The client mounts the native console `sd:` interface and skips the loader-patched DLDI probe, even if an older loader labels the card `fat:`. Radio association and IP queries run on a worker; the packet worker shares CPU priority with input and lwIP. Progress uses direct console output and independent hardware timers so a worker holding stdout or replacing a VBlank callback cannot stop the progress counter.
 
 `DSiSSH/wifi-startup.log` records the selected driver, initialization results, saved Wi-Fi profile count, association transitions, visible/compatible/matching AP counts, input counters and assigned IPv4 address. It does not log network passwords or typed SSH commands. During association a separate storage worker checkpoints the trace every five seconds and on failure. At the retry screen, wait for **Log: saved** before powering off; `pending` or `saving` means the checkpoint has not finished, and forced power-off can lose the last few seconds.
+
+SSH attempts add the TCP endpoint, authentication methods, stage timings and socket errors to the same log. Passphrases, passwords, challenge responses and terminal input stay out of the trace.
 
 A log-open failure displays its errno, error text and native SD status; it does not imply a physical lock switch. Continuing without logging disables subsequent log attempts. After a connection timeout, **A** retries saved settings, **R** tests the keyboard, and **START** exits. A valid IPv4 address is sufficient to continue without a DNS server; use numeric SSH addresses in that case.
 
@@ -138,7 +140,7 @@ See [development and emulator checks](docs/DEVELOPMENT.md) for the preview modes
 
 On my DSi, I’ve checked direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump. On **6 December 2026**, I also checked scrolling with the on-screen **Scroll ON/OFF** toggle in startup-13. That’s the method I use for scrolling.
 
-The current build is **startup-15**. The larger keyboard, reconnect after key unlock, Ctrl+C and application-exit restoration still need hardware retests. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application.
+The current build is **startup-16**. The larger keyboard, reconnect after key unlock, Ctrl+C and application-exit restoration still need hardware retests. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application.
 
 My hardware checklist after changes is to connect to Wi-Fi, log in, type a few commands and try SELECT/Ctrl+C and ordinary arrows. Then I toggle scrolling in the shell and a full-screen app, try `nano` and `tmux`, return to the shell and reconnect. A passing build or native suite doesn’t tell me whether these work on the DSi.
 

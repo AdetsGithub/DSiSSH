@@ -1,4 +1,4 @@
-DSiSSH (startup-15)
+DSiSSH (startup-16)
 ==================
 
 Launch and connect
@@ -151,6 +151,9 @@ At the retry screen wait for Log: saved before powering off; pending/saving
 means the checkpoint has not finished. Forced power-off can lose recent events.
 A log-open error shows errno and native SD status. Continuing without logging
 disables later attempts; the error does not imply a physical lock switch.
+SSH attempts add the TCP endpoint, authentication methods, stage timings and
+socket errors. Passphrases, passwords, challenge responses and terminal input
+stay out of the trace.
 After a search timeout: A retries, R tests the keyboard, START exits.
 Without a DNS server, numeric SSH addresses can still work.
 
@@ -165,7 +168,7 @@ The server must be reachable and allow the selected authentication method.
 On my DSi I've checked direct Unlaunch launch, WPA2/IPv4, password login,
 command entry, password fallback and ProxyJump. On 6 December 2026, I checked
 scrolling with the on-screen Scroll ON/OFF toggle in startup-13.
-This build is startup-15. The larger keyboard and reconnect after key unlock
+This build is startup-16. The larger keyboard and reconnect after key unlock
 still need hardware retests.
 
 Native and emulator tests cover cursor restoration and Ctrl+C. I still need
