@@ -14,6 +14,16 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 class ImportTest(unittest.TestCase):
+    def test_preflight_rejects_plaintext_in_mixed_identity_set(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/'local') as tmp:
+            source = Path(tmp)
+            (source/'config').write_text('Host test\n HostName 192.0.2.1\n User test\n')
+            for name, passphrase in [('encrypted', 'fixture-passphrase'), ('plaintext', '')]:
+                subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-a', '4', '-N', passphrase,
+                                '-f', str(source/name)], check=True)
+            with self.assertRaisesRegex(ValueError, 'Identity plaintext is unencrypted'):
+                module.preflight(source)
+
     def test_encrypted_preflight_and_mismatched_public_key(self):
         with tempfile.TemporaryDirectory(dir=ROOT/'local') as tmp:
             source = Path(tmp)
@@ -51,8 +61,8 @@ class ImportTest(unittest.TestCase):
             card.mkdir()
             module.apply(plan, card)
             self.assertEqual((card/'ssh/identity').read_bytes(), before)
-            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '',
-                            '-f', str(source/'other')], check=True)
+            subprocess.run(['ssh-keygen', '-q', '-t', 'ed25519', '-a', '4',
+                            '-N', 'fixture-passphrase', '-f', str(source/'other')], check=True)
             (source/'identity.pub').write_bytes((source/'other.pub').read_bytes())
             with self.assertRaisesRegex(ValueError, 'companion'):
                 module.preflight(source)

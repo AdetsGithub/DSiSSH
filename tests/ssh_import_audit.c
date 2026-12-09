@@ -37,8 +37,17 @@ int main(int argc, char **argv) {
     for (int i = 4; i < argc; i++) {
         uint8_t public_blob[51], companion[51];
         int rc = ed25519_key_inspect(argv[i], public_blob, error, sizeof error);
-        if (rc != 0 && rc != 2) {
-            fprintf(stderr, "Identity audit failed: %s\n", error);
+        const char *name = strrchr(argv[i], '/');
+        name = name ? name + 1 : argv[i];
+        if (rc != 2) {
+            if (rc == 0)
+                fprintf(stderr,
+                        "Identity %s is unencrypted. Set a passphrase with ssh-keygen -p "
+                        "before importing.\n",
+                        name);
+            else
+                fprintf(stderr, "Identity %s: %s\n", name,
+                        rc == 1 ? "Expected an OpenSSH Ed25519 key" : error);
             return 1;
         }
         char path[1024], type[32], encoded[128];
@@ -53,7 +62,7 @@ int main(int argc, char **argv) {
             mbedtls_base64_decode(companion, sizeof companion, &length, (const uint8_t *)encoded,
                                   strlen(encoded)) ||
             length != sizeof public_blob || memcmp(companion, public_blob, sizeof public_blob)) {
-            fprintf(stderr, "Public companion missing or mismatched\n");
+            fprintf(stderr, "Identity %s: public companion missing or mismatched\n", name);
             return 1;
         }
     }
