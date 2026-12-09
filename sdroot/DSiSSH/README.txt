@@ -1,4 +1,4 @@
-DSiSSH (startup-16)
+DSiSSH (startup-17)
 ==================
 
 Launch and connect
@@ -121,9 +121,12 @@ The server's login deadline can expire during passphrase entry or decryption.
 If the connection drops while authenticating with a just-unlocked OpenSSH
 Ed25519 key, DSiSSH reconnects to that hop once, checks the host key again and
 retries with the unlocked key in memory.
-On a direct connection, if TCP closes during the account-password prompt,
-DSiSSH can reconnect and verify the host before sending the password. This
-works with password-only login and with a single Ed25519 identity.
+On a direct connection with one Ed25519 identity, if the server offers
+password login only after the key step, DSiSSH closes the first connection
+before password entry. It reconnects,
+verifies the host and repeats the key step before sending the password. For
+password-only login it reconnects if TCP closed during the prompt. If the
+reconnect closes before the SSH greeting, it waits 15 seconds and retries once.
 START cancels; Enter submits; fallback allows up to three password attempts.
 Time spent typing is excluded from the network timeout.
 
@@ -171,7 +174,7 @@ The server must be reachable and allow the selected authentication method.
 On my DSi I've checked direct Unlaunch launch, WPA2/IPv4, password login,
 command entry, password fallback and ProxyJump. On 6 December 2026, I checked
 scrolling with the on-screen Scroll ON/OFF toggle in startup-13.
-This build is startup-16. The larger keyboard and reconnect after key unlock
+This build is startup-17. The larger keyboard and SSH reconnection
 still need hardware retests.
 
 Native and emulator tests cover cursor restoration and Ctrl+C. I still need

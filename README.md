@@ -82,7 +82,7 @@ The client checks the server's allowed authentication methods before unlocking a
 
 The server's login deadline can expire during passphrase entry or key decryption. If the connection drops while authenticating with a just-unlocked OpenSSH Ed25519 key, DSiSSH reconnects to that hop once, verifies its host key again and retries with the unlocked key in memory.
 
-On a direct connection, DSiSSH also checks whether the TCP connection closed during the account-password prompt. For password-only login or login with a single Ed25519 identity, it can reconnect and verify the host before submitting the password. It repeats the key step if required.
+On a direct connection using one Ed25519 identity, if the server offers password authentication only after the key step, DSiSSH closes the first connection before password entry. After entry, it opens a fresh connection, verifies the host and repeats the key step before sending the password. For password-only login it reconnects if TCP closed during the prompt. If the reconnect closes before the SSH greeting, DSiSSH waits 15 seconds and retries once.
 
 ## Files on the SD card
 
@@ -142,7 +142,7 @@ See [development and emulator checks](docs/DEVELOPMENT.md) for the preview modes
 
 On my DSi, I’ve checked direct Unlaunch launch, WPA2/IPv4, password login, command entry, password fallback and ProxyJump. On **6 December 2026**, I also checked scrolling with the on-screen **Scroll ON/OFF** toggle in startup-13. That’s the method I use for scrolling.
 
-The current build is **startup-16**. The larger keyboard, reconnect after key unlock, Ctrl+C and application-exit restoration still need hardware retests. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application.
+The current build is **startup-17**. The larger keyboard, SSH reconnection, Ctrl+C and application-exit restoration still need hardware retests. Native and emulator tests cover scrolling, button transitions, ordinary arrows, Ctrl+C and the display after exiting an application.
 
 My hardware checklist after changes is to connect to Wi-Fi, log in, type a few commands and try SELECT/Ctrl+C and ordinary arrows. Then I toggle scrolling in the shell and a full-screen app, try `nano` and `tmux`, return to the shell and reconnect. A passing build or native suite doesn’t tell me whether these work on the DSi.
 

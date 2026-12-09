@@ -39,7 +39,7 @@ The tests cover the terminal, button repeat, touch keyboard, profiles, storage, 
 
 The OpenSSH integration tests exercise password, ECDSA, encrypted RSA and encrypted/unencrypted Ed25519 login, multiple identities, and password fallback on direct and jump connections. They also check password-only gateways without unnecessary key unlocking, servers advertising both password methods, key-plus-password gateway routes, server disconnect reasons, encrypted jump identities, wrong passphrases, cancelled unlocks, per-hop credentials, keyboard-interactive login, host-key fingerprints, changed-key rejection, stdout/stderr, PTY size and input, Ctrl+C, refusal, cancellation and timeouts.
 
-A short OpenSSH login grace period tests a connection closure during credential entry. The suite checks that keyboard-interactive reports the closure and that a just-unlocked key can authenticate after a direct reconnect or a reopened ProxyJump tunnel. A gateway requiring both a key and a plain password also tests reconnection during the account-password prompt.
+A short OpenSSH login grace period tests a connection closure during credential entry. The suite checks that keyboard-interactive reports the closure and that a just-unlocked key can authenticate after a direct reconnect or a reopened ProxyJump tunnel. A gateway requiring both a key and a plain password tests reconnection after the password prompt. A local relay refuses the first reconnect before the SSH greeting to test the delayed retry.
 
 ## Preview builds
 
