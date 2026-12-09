@@ -1,5 +1,5 @@
 # Keep the pinned submodule unchanged. Compile a generated copy of userauth.c
-# that releases the previous method list before another authentication query.
+# with the method-list ownership and authentication error fixes.
 function(dsissh_patch_libssh2)
   set(original "${PROJECT_SOURCE_DIR}/src/userauth.c")
   file(SHA256 "${original}" revision)
@@ -14,6 +14,16 @@ function(dsissh_patch_libssh2)
     message(FATAL_ERROR "Review the DSiSSH userauth-list fix for this libssh2 revision")
   endif()
   string(REPLACE "${before}" "${after}" source "${source}")
+  # A failed read is distinct from an explicit USERAUTH_FAILURE packet.
+  string(REGEX REPLACE
+    "LIBSSH2_ERROR_(PUBLICKEY_UNVERIFIED|AUTHENTICATION_FAILED),([\n ]+\"Waiting for (USERAUTH|publickey USERAUTH|keyboard ))"
+    "rc ? rc : LIBSSH2_ERROR_PROTO,\\2"
+    source "${source}")
+  # Keep the keyboard response send error through the common cleanup path.
+  string(REPLACE
+    "session->userauth_kybd_state = libssh2_NB_state_idle;\n            return -1;"
+    "session->userauth_kybd_state = libssh2_NB_state_idle;\n            return libssh2_session_last_errno(session);"
+    source "${source}")
   set(patched "${CMAKE_BINARY_DIR}/dsissh-userauth.c")
   file(WRITE "${patched}" "${source}")
   foreach(target libssh2_static libssh2_shared)

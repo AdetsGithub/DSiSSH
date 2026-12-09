@@ -14,6 +14,7 @@ typedef struct {
     const char *send;
     int interrupt_test;
     int credential_mode, credential_calls, keyboard_challenges;
+    int let_login_expire;
 } Test;
 static uint32_t ms(void *ctx) {
     Test *t = ctx;
@@ -80,6 +81,10 @@ static int credential(void *ctx, const char *host, const char *user, const char 
     Test *t = ctx;
     assert(host[0] && user[0] && question[0] && !echo);
     t->credential_calls++;
+    if (t->let_login_expire) {
+        struct timespec delay = {3, 0};
+        nanosleep(&delay, NULL);
+    }
     if (t->credential_mode == 3)
         return 0;
     if (strstr(question, "Private-key passphrase")) {
@@ -245,7 +250,20 @@ int main(void) {
     assert(!run(&p, "", path, &t, "printf CHALLENGE_FALLBACK_OK", error));
     assert(t.keyboard_challenges == 1 && t.credential_calls == 2 &&
            strstr(t.out, "CHALLENGE_FALLBACK_OK"));
+    /* sshd expires the connection while the credential prompt is open. */
+    p.port = 2230;
+    p.key[0] = 0;
+    t = (Test){.credential_mode = 1, .accept = 1, .let_login_expire = 1};
+    assert(run(&p, "", path, &t, "true", error) < 0);
+    if (t.credential_calls != 1 || !strstr(error, "Keyboard-interactive authentication"))
+        fprintf(stderr, "Expired challenge prompted %d times: %s\n", t.credential_calls, error);
+    assert(t.credential_calls == 1 && strstr(error, "Keyboard-interactive authentication"));
+    strcpy(p.key, "local/test-client-ed25519-ctr");
+    t = (Test){.credential_mode = 1, .let_login_expire = 1};
+    assert(run(&p, "", path, &t, "true", error) < 0);
+    assert(t.credential_calls == 1 && strstr(error, "Key authentication"));
     p.port = 2228;
+    strcpy(p.key, "local/test-bad-server");
     t = (Test){.credential_mode = 1, .accept = 1};
     assert(run(&p, "", path, &t, "true", error) < 0);
     assert(!t.credential_calls && strstr(error, "127.0.0.1") &&

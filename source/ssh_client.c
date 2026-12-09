@@ -93,7 +93,8 @@ static int ssh_fail(Client *c, const char *stage) {
     if (c->disconnected)
         snprintf(c->error, c->size, "%s: %s: server disconnected. %s", host, stage,
                  c->disconnect_message);
-    else if (e == LIBSSH2_ERROR_SOCKET_RECV || e == LIBSSH2_ERROR_SOCKET_SEND)
+    else if (e == LIBSSH2_ERROR_SOCKET_RECV || e == LIBSSH2_ERROR_SOCKET_SEND ||
+             e == LIBSSH2_ERROR_SOCKET_DISCONNECT)
         snprintf(c->error, c->size, "%s: %s (%d): connection lost while waiting for server", host,
                  stage, e);
     else
@@ -206,10 +207,12 @@ static int password_fallback(Client *c, const char *methods) {
     int keyboard_tried = 0;
     for (int attempt = 0; attempt < 3; attempt++) {
         int rc;
+        const char *stage;
         /* Prefer the server's challenge flow (PAM/MFA), like OpenSSH. A
          * rejected challenge may still fall back to the plain password method. */
         if (keyboard_allowed && (!keyboard_tried || !password_allowed)) {
             keyboard_tried = 1;
+            stage = "Keyboard-interactive authentication";
             phase(c, "Authenticating password challenge...");
             do {
                 rc = libssh2_userauth_keyboard_interactive(c->s, p->user, keyboard_auth);
@@ -219,6 +222,7 @@ static int password_fallback(Client *c, const char *methods) {
                     return -1;
             } while (rc == LIBSSH2_ERROR_EAGAIN);
         } else {
+            stage = "Password authentication";
             char response[256] = {0};
             const char *question = attempt ? "Password rejected. Try again:" : "Password:";
             if (ask_credential(c, question, 0, response, sizeof response) < 0) {
@@ -236,8 +240,8 @@ static int password_fallback(Client *c, const char *methods) {
         }
         if (!rc)
             return 0;
-        if (rc != LIBSSH2_ERROR_AUTHENTICATION_FAILED && rc != LIBSSH2_ERROR_PUBLICKEY_UNVERIFIED)
-            return ssh_fail(c, "Password authentication");
+        if (c->disconnected || rc != LIBSSH2_ERROR_AUTHENTICATION_FAILED)
+            return ssh_fail(c, stage);
     }
     return fail(c, "Password rejected after 3 attempts");
 }

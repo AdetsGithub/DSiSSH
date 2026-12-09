@@ -81,10 +81,14 @@ sed -e 's/Port 2222/Port 2229/' -e 's@sshd.pid@sshd-password.pid@' \
     local/sshd-test.conf > local/sshd-password.conf
 printf '\nPubkeyAuthentication no\n' >> local/sshd-password.conf
 /usr/sbin/sshd -f /work/local/sshd-password.conf -E /work/local/sshd-password.log
+sed -e 's/Port 2226/Port 2230/' -e 's@sshd-both.pid@sshd-grace.pid@' \
+    local/sshd-both.conf > local/sshd-grace.conf
+printf '\nLoginGraceTime 2\n' >> local/sshd-grace.conf
+/usr/sbin/sshd -f /work/local/sshd-grace.conf -E /work/local/sshd-grace.log
 rm -f local/idle-ready
 python3 tests/idle_server.py &
 idle_pid=$!
-trap 'kill "$idle_pid" "$(cat local/sshd.pid)" "$(cat local/sshd-kbd.pid)" "$(cat local/sshd-both.pid)" "$(cat local/sshd-multifactor.pid)" "$(cat local/sshd-limited.pid)" "$(cat local/sshd-password.pid)" 2>/dev/null || true' EXIT
+trap 'kill "$idle_pid" "$(cat local/sshd.pid)" "$(cat local/sshd-kbd.pid)" "$(cat local/sshd-both.pid)" "$(cat local/sshd-multifactor.pid)" "$(cat local/sshd-limited.pid)" "$(cat local/sshd-password.pid)" "$(cat local/sshd-grace.pid)" 2>/dev/null || true' EXIT
 for attempt in $(seq 1 100); do [ ! -f local/idle-ready ] || break; sleep 0.01; done
 [ -f local/idle-ready ]
 cc -g -std=gnu11 -Wall -Wextra -Wno-misleading-indentation -fsanitize=address,undefined -Iinclude -Ithird_party/libssh2/include -I.cache/mbedtls/include source/ssh_client.c source/ssh_config.c source/ed25519_key.c source/openssh_bcrypt.c source/monocypher.c source/monocypher-ed25519.c source/profiles.c source/storage.c tests/fat_rename.c -Wl,--wrap=rename tests/integration.c build/native/libssh2/src/libssh2.a build/native/mbedtls/library/libmbedcrypto.a -o build/native/integration-test
